@@ -41,6 +41,8 @@ header .marca{color:#cfe3c9}
 header .btn{background:rgba(255,255,255,.15)}
 header .btn:hover{background:rgba(255,255,255,.28)}
 main{max-width:1180px;margin:0 auto;padding:18px}
+.fechastock{font-size:20px;font-weight:800;margin:0 0 12px;color:var(--verde)}
+.fechastock small{font-size:13px;font-weight:600;color:var(--gris);margin-left:8px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
 .kpi{background:var(--papel);border:1px solid var(--linea);border-radius:14px;padding:14px 16px}
 .kpi .t{font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--verde);text-transform:uppercase}
@@ -129,7 +131,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   </header>
 
   <main>
-    <div class="kpis">
+    <div class="fechastock" id="fechaStock"></div>
+    <div class="kpis" id="kpis">
       <div class="kpi"><div class="t">Kg totales</div><div class="v" id="kKg">—</div></div>
       <div class="kpi"><div class="t">Unidades</div><div class="v" id="kUn">—</div></div>
       <div class="kpi"><div class="t">Posiciones ocupadas</div><div class="v" id="kPos">—</div></div>
@@ -219,8 +222,13 @@ async function cargar() {
   document.querySelector('[data-tab=fotos]').classList.toggle('oculto', !veFotos());
   document.querySelector('[data-tab=usuarios]').classList.toggle('oculto', !esEditor());
   nPend.textContent = d.fotosPendientes || ''; nPend.classList.toggle('oculto', !d.fotosPendientes);
-  if (!S.inicio) { S.inicio = true; if (S.usuario.rol === 'deposito') S.tab = 'fotos'; }
-  if ((S.tab === 'fotos' && !veFotos()) || (S.tab === 'usuarios' && !esEditor())) S.tab = 'resumen';
+  // Depósito solo ve Racks y Fotos
+  const dep = S.usuario.rol === 'deposito';
+  ['resumen', 'lotes', 'historial'].forEach(t => document.querySelector(`[data-tab=${t}]`).classList.toggle('oculto', dep));
+  document.getElementById('kpis').classList.toggle('oculto', dep);
+  if (!S.inicio) { S.inicio = true; if (dep) S.tab = 'fotos'; }
+  const permitidas = [...document.querySelectorAll('#tabs button')].filter(b => !b.classList.contains('oculto')).map(b => b.dataset.tab);
+  if (!permitidas.includes(S.tab)) S.tab = permitidas[0];
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('activo', b.dataset.tab === S.tab));
   pintar();
 }
@@ -239,6 +247,10 @@ function infoLote(lote) {
   const fecha = new Date(2000 + +m[3], MESES.indexOf(m[1]), +m[2]);
   return { prod: p.nombre, clase: p.clase, fecha, codigo: m[4] };
 }
+// "2026-12-02" o "2026-12-02 14:30" → fecha del último cambio
+const diaDe = p => String(p.actualizado || '').slice(0, 10);
+const fDia = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : '—';
+const ultimoDia = ps => ps.map(diaDe).filter(Boolean).sort().pop() || '';
 const dias = f => f ? Math.floor((Date.now() - f) / 864e5) : null;
 const fFecha = f => f ? f.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
 const ordenRack = (a, b) => (isNaN(a) - isNaN(b)) || (isNaN(a) ? a.localeCompare(b) : a - b);
@@ -257,6 +269,9 @@ function pintar() {
   const un = S.pos.reduce((a, p) => a + (p.unidades || 0), 0);
   const posiciones = new Set(S.pos.filter(p => p.fila && p.columna).map(p => p.rack + p.fila + p.columna));
   const racks = new Set(conKg.map(p => p.rack));
+  const dRack = S.racks.map(r => ultimoDia(S.pos.filter(p => p.rack === r.rack))).filter(Boolean).sort();
+  fechaStock.innerHTML = dRack.length ? `Stock al ${fDia(dRack[dRack.length - 1])}` +
+    (dRack[0] !== dRack[dRack.length - 1] ? `<small>racks actualizados entre el ${fDia(dRack[0])} y el ${fDia(dRack[dRack.length - 1])}</small>` : '') : 'Sin stock cargado';
   kKg.textContent = fmt(kg); kUn.textContent = fmt(un); kPos.textContent = fmt(posiciones.size); kRacks.textContent = fmt(racks.size);
   const v = document.getElementById('vista');
   if (S.tab === 'resumen') v.innerHTML = vResumen(kg);
@@ -289,17 +304,17 @@ function vResumen(total) {
     const o = porRack[r];
     return `<tr><td><b>${esc(r)}</b> <span class="aviso">${esc(nota[r] || '')}</span></td>
       <td class="num">${o ? fmt(o.kg) : '<span class="aviso">vacío</span>'}</td>
-      <td class="num ocultar-movil">${o ? o.c.size + ' / 15' : ''}</td></tr>`;
+      <td class="num ocultar-movil">${o ? o.c.size + ' / 15' : ''}</td>
+      <td class="num">${fDia(ultimoDia(S.pos.filter(p => p.rack === r))).slice(0, 5).replace('—', '')}</td></tr>`;
   }).join('');
-  const ult = S.pos.map(p => p.actualizado).filter(Boolean).sort().pop();
 
   return `<div class="panel"><h2>Por producto</h2>
     <table><thead><tr><th>Producto</th><th class="num">Kg</th><th class="num ocultar-movil">Unidades</th>
     <th class="num ocultar-movil">Pallets</th><th class="ocultar-movil">Lote más viejo</th><th></th></tr></thead>
     <tbody>${filas || '<tr><td colspan="6" class="aviso">Sin stock</td></tr>'}</tbody></table>
-    <p class="aviso">Pallets = posiciones de 300 kg o más. Última actualización: ${esc(ult || '—')}</p></div>
+    <p class="aviso">Pallets = posiciones de 300 kg o más.</p></div>
     <div class="panel"><h2>Por rack</h2><table><thead><tr><th>Rack</th><th class="num">Kg</th>
-    <th class="num ocultar-movil">Posiciones</th></tr></thead><tbody>${filasR}</tbody></table></div>`;
+    <th class="num ocultar-movil">Posiciones</th><th class="num">Stock al</th></tr></thead><tbody>${filasR}</tbody></table></div>`;
 }
 
 function vRacks() {
@@ -325,7 +340,7 @@ function vRacks() {
     });
     const sueltos = ps.filter(p => !p.fila || !p.columna);
     return `<div class="rack"><div class="cab"><b>Rack ${esc(r)}</b><span>${esc(nota[r] || '')}</span>
-      <span style="flex:0;white-space:nowrap">${kg ? fmt(kg) + ' kg' : 'vacío'}</span>
+      <span style="flex:0;white-space:nowrap;text-align:right">${kg ? fmt(kg) + ' kg' : 'vacío'}${ps.length ? `<br><small class="aviso">al ${fDia(ultimoDia(ps)).slice(0, 5)}</small>` : ''}</span>
       ${esEditor() && ps.length ? `<button class="btn peligro chico" onclick="vaciar('${r}')">Vaciar</button>` : ''}</div>
       <div class="grilla">${g}</div>
       ${sueltos.length ? `<div class="pie"><b>Anotado al pie:</b>${sueltos.map(p => `<div><a href="#" onclick="editar('${p.id}');return false">${esc(p.lote)} · ${fmt(p.kg, 3)} kg · ${p.unidades ?? '—'} un</a> <span class="aviso">${esc(p.obs)}</span></div>`).join('')}</div>` : ''}
