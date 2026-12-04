@@ -132,7 +132,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     </div>
     <div class="quien"><span id="nombreUsuario"></span><span class="rol" id="rolUsuario"></span></div>
     <button class="btn chico oculto" id="btnInstalar">Instalar app</button>
-    <button class="btn chico oculto" id="btnExcel">Descargar Excel</button>
+    <button class="btn chico oculto" id="btnExcel">Descargar resumen</button>
     <button class="btn chico" id="btnActualizar">Actualizar</button>
     <button class="btn chico" id="btnSalir">Salir</button>
   </header>
@@ -229,7 +229,7 @@ async function cargar() {
   document.querySelector('[data-tab=fotos]').classList.toggle('oculto', !veFotos());
   document.querySelector('[data-tab=usuarios]').classList.toggle('oculto', !esEditor());
   nPend.textContent = d.fotosPendientes || ''; nPend.classList.toggle('oculto', !d.fotosPendientes);
-  btnExcel.classList.toggle('oculto', S.usuario.rol === 'deposito');
+  btnExcel.classList.toggle('oculto', !esEditor());   // solo RP descarga
   // Depósito solo ve Racks y Fotos
   const dep = S.usuario.rol === 'deposito';
   ['resumen', 'lotes', 'historial'].forEach(t => document.querySelector(`[data-tab=${t}]`).classList.toggle('oculto', dep));
@@ -576,22 +576,35 @@ async function ejecutar(fn, errEl) {
   try { await fn(); cerrar(); await cargar(); } catch (x) { errEl.textContent = x.message; }
 }
 
-/* ---------- Descargar Excel (RP y Solo lectura) ---------- */
+/* ---------- Descargar resumen (solo RP) ---------- */
 btnExcel.onclick = () => {
+  if (!esEditor()) return;
   const dRack = S.racks.map(r => ultimoDia(S.pos.filter(p => p.rack === r.rack))).filter(Boolean).sort();
   const al = fDia(dRack[dRack.length - 1] || '');
-  const nota = Object.fromEntries(S.racks.map(r => [r.rack, r.nota]));
-  const num = (n, d) => n == null ? '' : Number(n).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+  const num = (n, d = 0) => n == null ? '' : Number(n).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
   const cel = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const filas = [['Stock producto terminado COOPAGRO - stock al ' + al], [],
-    ['Rack', 'Nota rack', 'Fila', 'Columna', 'Lote', 'Producto', 'Elaboración', 'Kg', 'Unidades', 'Observaciones', 'Actualizado', 'Por']];
-  [...S.pos].sort((a, b) => ordenRack(a.rack, b.rack) || (b.fila || '').localeCompare(a.fila || '') || a.columna.localeCompare(b.columna))
-    .forEach(p => { const i = infoLote(p.lote);
-      filas.push([p.rack, nota[p.rack] || '', p.fila || 'Al pie', p.columna, p.lote, i.prod, fFecha(i.fecha), num(p.kg, 3), num(p.unidades, 0), p.obs, p.actualizado, p.por]); });
+  const conKg = S.pos.filter(p => p.kg);
+  const tKg = conKg.reduce((a, p) => a + p.kg, 0), tUn = S.pos.reduce((a, p) => a + (p.unidades || 0), 0);
+  const porProd = {};
+  conKg.forEach(p => { const i = infoLote(p.lote); const o = porProd[i.prod] ||= { kg: 0, un: 0, pal: 0, viejo: null };
+    o.kg += p.kg; o.un += p.unidades || 0; if (p.kg >= 300) o.pal++; if (i.fecha && (!o.viejo || i.fecha < o.viejo)) o.viejo = i.fecha; });
+  const nota = Object.fromEntries(S.racks.map(r => [r.rack, r.nota]));
+  const filas = [['Stock producto terminado COOPAGRO - Resumen'], ['Stock al', al], [],
+    ['Kg totales', num(tKg)], ['Unidades', num(tUn)], [],
+    ['POR PRODUCTO'], ['Producto', 'Kg', 'Unidades', 'Pallets (300 kg o más)', 'Lote más viejo', '% del total']];
+  Object.entries(porProd).sort((a, b) => b[1].kg - a[1].kg).forEach(([n, o]) =>
+    filas.push([n, num(o.kg), num(o.un), o.pal, fFecha(o.viejo), num(o.kg / tKg * 100, 1)]));
+  filas.push(['Total', num(tKg), num(tUn)], [], ['POR RACK'], ['Rack', 'Nota', 'Kg', 'Posiciones ocupadas', 'Stock al']);
+  S.racks.map(r => r.rack).sort(ordenRack).forEach(r => {
+    const ps = S.pos.filter(p => p.rack === r && p.kg);
+    const kg = ps.reduce((a, p) => a + p.kg, 0);
+    filas.push([r, nota[r] || '', kg ? num(kg) : 'vacío', kg ? new Set(ps.filter(p => p.fila).map(p => p.fila + p.columna)).size + ' / 15' : '',
+      kg ? fDia(ultimoDia(S.pos.filter(p => p.rack === r))) : '']);
+  });
   const csv = '﻿' + filas.map(f => f.map(cel).join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = 'stock_coopagro_al_' + al.replace(/\//g, '-') + '.csv';
+  a.download = 'resumen_stock_coopagro_al_' + al.replace(/\//g, '-') + '.csv';
   document.body.appendChild(a); a.click(); a.remove();
 };
 
