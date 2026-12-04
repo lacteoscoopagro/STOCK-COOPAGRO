@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stock producto terminado · COOPAGRO</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2F5D3A">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -126,6 +131,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <h1>Stock producto terminado</h1>
     </div>
     <div class="quien"><span id="nombreUsuario"></span><span class="rol" id="rolUsuario"></span></div>
+    <button class="btn chico oculto" id="btnInstalar">Instalar app</button>
+    <button class="btn chico oculto" id="btnExcel">Descargar Excel</button>
     <button class="btn chico" id="btnActualizar">Actualizar</button>
     <button class="btn chico" id="btnSalir">Salir</button>
   </header>
@@ -222,6 +229,7 @@ async function cargar() {
   document.querySelector('[data-tab=fotos]').classList.toggle('oculto', !veFotos());
   document.querySelector('[data-tab=usuarios]').classList.toggle('oculto', !esEditor());
   nPend.textContent = d.fotosPendientes || ''; nPend.classList.toggle('oculto', !d.fotosPendientes);
+  btnExcel.classList.toggle('oculto', S.usuario.rol === 'deposito');
   // Depósito solo ve Racks y Fotos
   const dep = S.usuario.rol === 'deposito';
   ['resumen', 'lotes', 'historial'].forEach(t => document.querySelector(`[data-tab=${t}]`).classList.toggle('oculto', dep));
@@ -567,6 +575,32 @@ async function ejecutar(fn, errEl) {
   errEl.textContent = 'Guardando…';
   try { await fn(); cerrar(); await cargar(); } catch (x) { errEl.textContent = x.message; }
 }
+
+/* ---------- Descargar Excel (RP y Solo lectura) ---------- */
+btnExcel.onclick = () => {
+  const dRack = S.racks.map(r => ultimoDia(S.pos.filter(p => p.rack === r.rack))).filter(Boolean).sort();
+  const al = fDia(dRack[dRack.length - 1] || '');
+  const nota = Object.fromEntries(S.racks.map(r => [r.rack, r.nota]));
+  const num = (n, d) => n == null ? '' : Number(n).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+  const cel = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const filas = [['Stock producto terminado COOPAGRO - stock al ' + al], [],
+    ['Rack', 'Nota rack', 'Fila', 'Columna', 'Lote', 'Producto', 'Elaboración', 'Kg', 'Unidades', 'Observaciones', 'Actualizado', 'Por']];
+  [...S.pos].sort((a, b) => ordenRack(a.rack, b.rack) || (b.fila || '').localeCompare(a.fila || '') || a.columna.localeCompare(b.columna))
+    .forEach(p => { const i = infoLote(p.lote);
+      filas.push([p.rack, nota[p.rack] || '', p.fila || 'Al pie', p.columna, p.lote, i.prod, fFecha(i.fecha), num(p.kg, 3), num(p.unidades, 0), p.obs, p.actualizado, p.por]); });
+  const csv = '﻿' + filas.map(f => f.map(cel).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'stock_coopagro_al_' + al.replace(/\//g, '-') + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+};
+
+/* ---------- Instalar como app ---------- */
+let pedidoInstalar = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e; btnInstalar.classList.remove('oculto'); });
+window.addEventListener('appinstalled', () => btnInstalar.classList.add('oculto'));
+btnInstalar.onclick = async () => { if (!pedidoInstalar) return; pedidoInstalar.prompt(); await pedidoInstalar.userChoice; pedidoInstalar = null; btnInstalar.classList.add('oculto'); };
 
 /* ---------- Inicio ---------- */
 if (S.token) cargar().catch(() => salir());

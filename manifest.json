@@ -1,0 +1,14 @@
+{
+  "name": "Stock COOPAGRO",
+  "short_name": "Stock COOP",
+  "description": "Stock producto terminado – COOPAGRO",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f1e6",
+  "theme_color": "#2F5D3A",
+  "icons": [
+    { "src": "icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
