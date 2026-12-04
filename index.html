@@ -38,7 +38,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--verde2);border-c
 .error{color:var(--rojo);font-size:14px;min-height:20px;margin-top:10px}
 
 /* App */
-header{background:var(--verde);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:var(--verde);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+header .btn{white-space:nowrap}
 header h1{font-size:19px;margin:0;flex:1;min-width:200px}
 header .marca{color:#cfe3c9}
 .quien{font-size:14px;display:flex;align-items:center;gap:8px}
@@ -305,24 +306,11 @@ function vResumen(total) {
     <td class="num ocultar-movil">${o.pal}</td><td class="ocultar-movil">${fFecha(o.viejo)}</td>
     <td style="width:22%"><div class="barra"><i style="width:${(o.kg / total * 100).toFixed(1)}%"></i></div></td></tr>`).join('');
 
-  const porRack = {};
-  S.pos.forEach(p => { if (p.kg) { const o = porRack[p.rack] ||= { kg: 0, c: new Set() }; o.kg += p.kg; if (p.fila) o.c.add(p.fila + p.columna); } });
-  const nota = Object.fromEntries(S.racks.map(r => [r.rack, r.nota]));
-  const filasR = S.racks.map(r => r.rack).sort(ordenRack).map(r => {
-    const o = porRack[r];
-    return `<tr><td><b>${esc(r)}</b> <span class="aviso">${esc(nota[r] || '')}</span></td>
-      <td class="num">${o ? fmt(o.kg) : '<span class="aviso">vacío</span>'}</td>
-      <td class="num ocultar-movil">${o ? o.c.size + ' / 15' : ''}</td>
-      <td class="num">${fDia(ultimoDia(S.pos.filter(p => p.rack === r))).slice(0, 5).replace('—', '')}</td></tr>`;
-  }).join('');
-
   return `<div class="panel"><h2>Por producto</h2>
     <table><thead><tr><th>Producto</th><th class="num">Kg</th><th class="num ocultar-movil">Unidades</th>
     <th class="num ocultar-movil">Pallets</th><th class="ocultar-movil">Lote más viejo</th><th></th></tr></thead>
     <tbody>${filas || '<tr><td colspan="6" class="aviso">Sin stock</td></tr>'}</tbody></table>
-    <p class="aviso">Pallets = posiciones de 300 kg o más.</p></div>
-    <div class="panel"><h2>Por rack</h2><table><thead><tr><th>Rack</th><th class="num">Kg</th>
-    <th class="num ocultar-movil">Posiciones</th><th class="num">Stock al</th></tr></thead><tbody>${filasR}</tbody></table></div>`;
+    <p class="aviso">Pallets = posiciones de 300 kg o más.</p></div>`;
 }
 
 function vRacks() {
@@ -594,13 +582,7 @@ btnExcel.onclick = () => {
     ['POR PRODUCTO'], ['Producto', 'Kg', 'Unidades', 'Pallets (300 kg o más)', 'Lote más viejo', '% del total']];
   Object.entries(porProd).sort((a, b) => b[1].kg - a[1].kg).forEach(([n, o]) =>
     filas.push([n, num(o.kg), num(o.un), o.pal, fFecha(o.viejo), num(o.kg / tKg * 100, 1)]));
-  filas.push(['Total', num(tKg), num(tUn)], [], ['POR RACK'], ['Rack', 'Nota', 'Kg', 'Posiciones ocupadas', 'Stock al']);
-  S.racks.map(r => r.rack).sort(ordenRack).forEach(r => {
-    const ps = S.pos.filter(p => p.rack === r && p.kg);
-    const kg = ps.reduce((a, p) => a + p.kg, 0);
-    filas.push([r, nota[r] || '', kg ? num(kg) : 'vacío', kg ? new Set(ps.filter(p => p.fila).map(p => p.fila + p.columna)).size + ' / 15' : '',
-      kg ? fDia(ultimoDia(S.pos.filter(p => p.rack === r))) : '']);
-  });
+  filas.push(['Total', num(tKg), num(tUn)]);
   const csv = '﻿' + filas.map(f => f.map(cel).join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
