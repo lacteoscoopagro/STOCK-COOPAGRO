@@ -47,6 +47,34 @@ header .marca{color:#cfe3c9}
 header .btn{background:rgba(255,255,255,.15)}
 header .btn:hover{background:rgba(255,255,255,.28)}
 main{max-width:1180px;margin:0 auto;padding:18px}
+.pasos{display:grid;gap:8px}
+.pasos div{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center}
+.pasos b{width:28px;height:28px;border-radius:50%;background:var(--verde);color:#fff;display:grid;place-items:center}
+.secciones{display:flex;gap:6px;margin:0 0 14px;flex-wrap:wrap}
+.secciones button{border:1px solid var(--verde);background:var(--papel);color:var(--verde);border-radius:999px;padding:7px 16px;font-weight:800}
+.secciones button.activo{background:var(--verde);color:#fff}
+.tw{overflow:auto;max-height:72vh;border:1px solid var(--linea);border-radius:10px;background:#fff}
+table.tinas{font-size:12px;border-collapse:separate;border-spacing:0;width:max-content}
+table.tinas th,table.tinas td{border-right:1px solid #eee7d8;border-bottom:1px solid #eee7d8;padding:3px 5px;text-align:center;white-space:nowrap}
+table.tinas thead{position:sticky;top:0;z-index:2}
+table.tinas thead th{background:var(--crema);font-size:11px;text-transform:none;letter-spacing:0;color:var(--tinta);white-space:normal;min-width:62px}
+table.tinas thead tr:first-child th{background:var(--verdeclaro);color:var(--verde);font-weight:800}
+table.tinas .fx{position:sticky;left:0;background:#fff;z-index:1;box-shadow:inset -1px 0 0 var(--linea)}
+table.tinas thead .fx{z-index:3;background:var(--crema)}
+table.tinas thead tr:first-child .fx{background:var(--verdeclaro)}
+table.tinas td input{width:54px;border:0;background:transparent;font:inherit;text-align:center;padding:2px}
+table.tinas td input.fe{width:82px}table.tinas td input.lo{width:100px}
+table.tinas td.c,table.tinas th.c{background:#e6eef8;font-weight:800}
+table.tinas td.w,table.tinas td.w input{background:#fff3a6}
+table.tinas td.x button{border:0;background:none;color:var(--rojo);font-size:15px;padding:0 4px}
+.kpis5{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}
+@media (max-width:720px){.kpis5{grid-template-columns:repeat(2,1fr)}}
+.cam{display:grid;grid-template-columns:80px 1fr 1fr 36px;gap:8px;align-items:center;margin-top:6px}
+.fila3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:720px){.fila3{grid-template-columns:1fr}}
+tr.sel td{background:var(--verdeclaro)}
+tr.tot td{font-weight:800;border-top:2px solid var(--linea)}
+td.falta{color:var(--gris);font-style:italic}
 .fechastock{font-size:20px;font-weight:800;margin:0 0 12px;color:var(--verde)}
 .fechastock small{font-size:13px;font-weight:600;color:var(--gris);margin-left:8px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
@@ -129,7 +157,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <header>
     <div style="flex:1;min-width:200px">
       <div class="marca">COOPAGRO</div>
-      <h1>Stock producto terminado</h1>
+      <h1 id="tituloSec">Stock producto terminado</h1>
     </div>
     <div class="quien"><span id="nombreUsuario"></span><span class="rol" id="rolUsuario"></span></div>
     <button class="btn chico oculto" id="btnInstalar">Instalar app</button>
@@ -139,6 +167,11 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   </header>
 
   <main>
+    <nav class="secciones oculto" id="secs">
+      <button data-sec="stock" class="activo">Stock</button>
+      <button data-sec="prod">Producción</button>
+      <button data-sec="mp">Materia prima</button>
+    </nav>
     <div class="fechastock" id="fechaStock"></div>
     <div class="kpis" id="kpis">
       <div class="kpi"><div class="t">Kg totales</div><div class="v" id="kKg">—</div></div>
@@ -157,6 +190,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     </nav>
 
     <div id="vista"><div class="cargando">Cargando stock…</div></div>
+    <div id="vistaSec" class="oculto"></div>
   </main>
 </section>
 
@@ -167,6 +201,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
    Pegá acá la URL de la aplicación web de Apps Script
    (Implementar > Administrar implementaciones > URL, termina en /exec) */
 const API_URL = 'https://script.google.com/macros/s/AKfycbx56yEAiMDM55Dj1Lt-FeEtl1hV5Ypt0KF1hYaSlRSt7Fvxt8iywXwxNHlf_-uhJvoL/exec';
+// Página de Claude que lee las fotos de los racks (solo RP)
+const LECTOR_URL = 'https://claude.ai/artifact/9XHGAchM4CQcLxCDpagXSs';
 /* ======================================= */
 
 const FILAS = ['F3', 'F2', 'F1'];
@@ -213,12 +249,16 @@ document.getElementById('formLogin').addEventListener('submit', async e => {
 });
 
 function salir() {
-  localStorage.removeItem('stk_token'); S.token = null; S.inicio = false; S.tab = 'resumen';
+  localStorage.removeItem('stk_token'); S.token = null; S.inicio = false; S.tab = 'resumen'; S.sec = 'stock';
+  if (window.P) { P.tinas = null; P.F.mes = null; } if (window.MP) MP.dias = null;
   document.getElementById('app').classList.add('oculto');
   document.getElementById('login').classList.remove('oculto');
 }
 document.getElementById('btnSalir').onclick = salir;
-document.getElementById('btnActualizar').onclick = () => cargar();
+document.getElementById('btnActualizar').onclick = async () => {
+  if (window.P) P.tinas = null; if (window.MP) MP.dias = null;
+  await cargar();
+};
 
 async function cargar() {
   const d = await api('datos');
@@ -236,6 +276,8 @@ async function cargar() {
   ['resumen', 'lotes', 'historial'].forEach(t => document.querySelector(`[data-tab=${t}]`).classList.toggle('oculto', dep));
   document.getElementById('kpis').classList.toggle('oculto', dep);
   if (!S.inicio) { S.inicio = true; if (dep) S.tab = 'fotos'; }
+  secs.classList.toggle('oculto', dep);
+  if (dep) S.sec = 'stock';
   const permitidas = [...document.querySelectorAll('#tabs button')].filter(b => !b.classList.contains('oculto')).map(b => b.dataset.tab);
   if (!permitidas.includes(S.tab)) S.tab = permitidas[0];
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('activo', b.dataset.tab === S.tab));
@@ -272,7 +314,17 @@ document.getElementById('tabs').addEventListener('click', e => {
   pintar();
 });
 
+const TITULOS = { stock: 'Stock producto terminado', prod: 'Registros producción', mp: 'Materia prima · Litros recibidos' };
 function pintar() {
+  S.sec = S.sec || 'stock';
+  const enStock = S.sec === 'stock';
+  document.querySelectorAll('#secs button').forEach(b => b.classList.toggle('activo', b.dataset.sec === S.sec));
+  tituloSec.textContent = TITULOS[S.sec];
+  ['fechaStock', 'tabs', 'vista'].forEach(id => document.getElementById(id).classList.toggle('oculto', !enStock));
+  document.getElementById('kpis').classList.toggle('oculto', !enStock || S.usuario.rol === 'deposito');
+  vistaSec.classList.toggle('oculto', enStock);
+  btnExcel.classList.toggle('oculto', !enStock || !esEditor());
+  if (!enStock) { (S.sec === 'prod' ? vProd : vMp)(vistaSec); return; }
   const conKg = S.pos.filter(p => p.kg);
   const kg = conKg.reduce((a, p) => a + p.kg, 0);
   const un = S.pos.reduce((a, p) => a + (p.unidades || 0), 0);
@@ -390,7 +442,13 @@ async function vHistorial(v) {
 let filtroFotos = 'Pendiente';
 async function vFotos(v) {
   const racks = S.racks.map(r => r.rack).sort(ordenRack);
-  v.innerHTML = `<div class="panel"><h2>Subir fotos de planillas</h2>
+  v.innerHTML = `${esEditor() ? `<div class="panel"><h2>Pasar las fotos al stock</h2>
+      <div class="pasos">
+        <div><b>1</b><span>Bajá las fotos pendientes.</span><button class="btn chico" id="fBajar">Bajar pendientes</button></div>
+        <div><b>2</b><span>Leelas en Claude y tocá «Descargar para la app».</span><a class="btn sec chico" href="${esc(LECTOR_URL)}" target="_blank" rel="noopener">Abrir lector</a></div>
+        <div><b>3</b><span>Subí el archivo que bajaste.</span><label class="btn sec chico" style="margin:0;color:var(--verde)">Elegir archivo<input type="file" id="fLectura" accept=".json,application/json" hidden></label></div>
+      </div><p class="aviso" id="fPaso"></p></div>` : ''}
+    <div class="panel"><h2>Subir fotos de planillas</h2>
     <div class="fila2"><div><label>Rack</label><select id="fRack"><option value="">(varios / sin rack)</option>
       ${racks.map(r => `<option>${esc(r)}</option>`).join('')}</select></div>
       <div><label>Nota (opcional)</label><input id="fNota" placeholder="Ej: stock al 04/12"></div></div>
@@ -404,6 +462,7 @@ async function vFotos(v) {
   fFiltro.value = filtroFotos;
   fFiltro.onchange = () => { filtroFotos = fFiltro.value; listarFotos(); };
   fSubir.onclick = subirFotos;
+  if (esEditor()) { fBajar.onclick = bajarPendientes; fLectura.onchange = importarLectura; }
   listarFotos();
 }
 async function listarFotos() {
@@ -448,6 +507,38 @@ async function subirFotos() {
   fEstado.textContent = `Listo: ${ok} foto${ok > 1 ? 's' : ''} subida${ok > 1 ? 's' : ''}.`;
   filtroFotos = 'Pendiente'; fFiltro.value = 'Pendiente'; listarFotos();
   nPend.textContent = (+nPend.textContent || 0) + ok, nPend.classList.remove('oculto');
+}
+async function bajarPendientes() {
+  fBajar.disabled = true; fPaso.textContent = 'Buscando fotos pendientes…';
+  try {
+    const fs = (await api('fotos')).fotos.filter(f => f.estado === 'Pendiente');
+    if (!fs.length) { fPaso.textContent = 'No hay fotos pendientes.'; fBajar.disabled = false; return; }
+    for (let i = 0; i < fs.length; i++) {
+      fPaso.textContent = `Bajando ${i + 1} de ${fs.length}…`;
+      const d = await api('foto', { id: fs[i].id }), bin = atob(d.data), u = new Uint8Array(bin.length);
+      for (let j = 0; j < bin.length; j++) u[j] = bin.charCodeAt(j);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([u], { type: d.mime }));
+      a.download = `rack-${(fs[i].rack || 'sin-numero').replace(/[^\w-]/g, '')}__${fs[i].id}.jpg`;
+      document.body.appendChild(a); a.click(); a.remove();
+      await new Promise(r => setTimeout(r, 500));
+    }
+    fPaso.textContent = `Listo: ${fs.length} foto${fs.length > 1 ? 's' : ''} en tu carpeta Descargas. Si el navegador pregunta si permitís varias descargas, tocá Permitir.`;
+  } catch (x) { fPaso.textContent = x.message; }
+  fBajar.disabled = false;
+}
+async function importarLectura(ev) {
+  const f = ev.target.files[0]; if (!f) return;
+  fPaso.textContent = 'Cargando el stock…';
+  try {
+    let L; try { L = JSON.parse(await f.text()); } catch (e) { throw new Error('Ese archivo no es el que baja el lector de Claude.'); }
+    const nr = (L.racks || []).length, np = (L.racks || []).reduce((a, r) => a + (r.items || []).length, 0);
+    if (!confirm(`Vas a reemplazar el stock de ${nr} rack${nr > 1 ? 's' : ''} (${(L.racks || []).map(r => r.rack).join(', ')}) con ${np} posiciones, stock al ${(L.fecha || '').split('-').reverse().join('/')}. ¿Seguimos?`)) { fPaso.textContent = ''; return; }
+    const d = await api('importarStock', { lectura: L });
+    const msg = `Listo: ${d.racks} racks actualizados con ${d.posiciones} posiciones. ${d.fotos} fotos marcadas como cargadas.`;
+    await cargar(); setTimeout(() => { const p = document.getElementById('fPaso'); if (p) p.textContent = msg; }, 50);
+  } catch (x) { fPaso.textContent = x.message; }
+  ev.target.value = '';
 }
 async function verFoto(id) {
   MC.innerHTML = '<div class="cargando">Abriendo foto…</div>'; M.classList.remove('oculto');
@@ -596,6 +687,330 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e; btnInstalar.classList.remove('oculto'); });
 window.addEventListener('appinstalled', () => btnInstalar.classList.add('oculto'));
 btnInstalar.onclick = async () => { if (!pedidoInstalar) return; pedidoInstalar.prompt(); await pedidoInstalar.userChoice; pedidoInstalar = null; btnInstalar.classList.add('oculto'); };
+
+/* ================= Secciones Producción y Materia prima ================= */
+document.getElementById('secs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  S.sec = b.dataset.sec; pintar();
+});
+const pad2 = n => String(n).padStart(2, '0');
+const hoyIso = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+const isoDmy = f => f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4) : '';
+const dmyIso = f => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(f || '').trim()); return m ? m[3] + '-' + pad2(m[2]) + '-' + pad2(m[1]) : ''; };
+const numAr = v => { const t = String(v ?? '').trim(); if (!t) return null; const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return isFinite(n) ? n : null; };
+const entero = v => { const t = String(v ?? '').replace(/\D/g, ''); return t ? parseInt(t, 10) : null; };
+function subTabs(el, lista, actual, fn) {
+  el.innerHTML = `<nav class="tabs">${lista.map(([k, n]) => `<button data-t="${k}" class="${k === actual ? 'activo' : ''}">${n}</button>`).join('')}</nav><div class="cuerpo"></div>`;
+  el.querySelector('nav').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (t) fn(t); };
+  return el.querySelector('.cuerpo');
+}
+let libXlsx = null;
+function cargarXlsx() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return libXlsx ||= new Promise((ok, mal) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    sc.onload = () => ok(window.XLSX); sc.onerror = () => mal(new Error('No pude cargar el lector de Excel. Revisá la conexión.'));
+    document.head.appendChild(sc);
+  });
+}
+
+/* ---------- Producción: tabla por tina ---------- */
+const PG = { g: 'General', i: 'RE-PRO-20 (Insumos)', p: 'RE-PRO-02 (Pasteurizador)', a: 'RE-PRO-19 (Elaboración)', b: 'RE-PRO-43 (ADC)', c: '1er batch', d: '2do batch', h: 'RE-PRO-44 (Hilado)' };
+const PCOLS = [
+  ['fecha', 'Fecha de elaboración', 's', 'g'], ['lote', 'Lote', 's', 'g'], ['tina', 'Tina', 'n', 'g'], ['adc', 'ADC', 'n', 'g'], ['silo', 'Silo', 'n', 'g'], ['lts', 'Litros de leche', 'n', 'g'], ['ferm', 'Fermento', 's', 'i'], ['ll0', 'Comienzo llenado de tina', 't', 'p'],
+  ['ll1', 'Fin llenado de tina', 't', 'a'], ['tll', 'Tiempo de llenado de tina (min)', 'c', 'a'],
+  ['ini', 'Comienzo vaciado', 't', 'a'], ['fin', 'Final vaciado', 't', 'a'], ['dur', 'Duración vaciado (min)', 'c', 'a'],
+  ['phh', 'Hora último pH', 't', 'b'], ['phmin', 'Tiempo de curva de pH (min)', 'c', 'b'], ['ph', 'Último pH', 'n', 'b'],
+  ['d1', 'Descarga 1er batch', 't', 'c'], ['f1', 'Fin llenado 1er batch', 't', 'c'], ['t1', 'Descarga → fin llenado (min)', 'c', 'c'],
+  ['d2', 'Descarga 2do batch', 't', 'd'], ['f2', 'Fin llenado 2° batch', 't', 'd'], ['t2', 'Descarga → fin llenado (min)', 'c', 'd'],
+  ['ih1', 'Inicio hilado 1er batch', 't', 'h'], ['fh1', 'Fin hilado 1er batch', 't', 'h'], ['ic1', 'Ingreso carrousel 1er batch', 't', 'h'], ['fb1', 'FB 1er batch', 't', 'h'], ['m1', 'Ingreso carrousel → FB 1er batch (min)', 'c', 'h'],
+  ['ih2', 'Inicio hilado 2do batch', 't', 'h'], ['fh2', 'Fin hilado 2do batch', 't', 'h'], ['ic2', 'Ingreso carrousel 2do batch', 't', 'h'], ['fb2', 'FB 2do batch', 't', 'h'], ['m2', 'Ingreso carrousel → FB 2do batch (min)', 'c', 'h']];
+const PCALC = { tll: ['ll0', 'll1'], dur: ['ini', 'fin'], phmin: ['fin', 'phh'], t1: ['d1', 'f1'], t2: ['d2', 'f2'], m1: ['ic1', 'fb1'], m2: ['ic2', 'fb2'] };
+const MESN = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const tmin = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim()); return m ? +m[1] * 60 + +m[2] : null; };
+const minutos = (a, b) => { const x = tmin(a), y = tmin(b); return x == null || y == null ? '' : ((y - x) + 1440) % 1440; };
+const dkey = s => { const i = dmyIso(s); return i ? i.replace(/-/g, '') : '~' + s; };
+const mkey = s => { const k = dkey(s); return k[0] === '~' ? '' : k.slice(0, 6); };
+const mlab = k => MESN[+k.slice(4) - 1] + ' ' + k.slice(0, 4);
+const tv = (r, k) => String(r[k] ?? '').trim();
+var P = { tinas: null, tab: 'tabla', F: { mes: null, fecha: '', tina: '', adc: '', ferm: '', dud: '' }, dia: null };
+
+async function vProd(el) {
+  const tabs = [['tabla', 'Tabla'], ['resumen', 'Resumen por día']].concat(esEditor() ? [['importar', 'Importar']] : []);
+  if (!tabs.some(t => t[0] === P.tab)) P.tab = 'tabla';
+  const c = subTabs(el, tabs, P.tab, t => { P.tab = t; vProd(el); });
+  if (P.tab === 'importar') return vImportarTinas(c);
+  if (!P.tinas) {
+    c.innerHTML = '<div class="cargando">Cargando tinas…</div>';
+    try { P.tinas = (await api('tinas')).tinas; } catch (x) { c.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; return; }
+  }
+  if (P.F.mes == null) { const ms = P.tinas.map(r => mkey(tv(r, 'fecha'))).filter(Boolean).sort(); P.F.mes = ms.pop() || ''; }
+  (P.tab === 'tabla' ? vTabla : vResumenDia)(c);
+}
+
+function filtrarTinas() {
+  const F = P.F;
+  return P.tinas.filter(r => (!F.mes || mkey(tv(r, 'fecha')) === F.mes) && ['fecha', 'tina', 'adc', 'ferm'].every(k => !F[k] || tv(r, k) === (F[k] === '__vacio' ? '' : F[k])) && (!F.dud || (r.dud || []).length));
+}
+
+function vTabla(c) {
+  const F = P.F, ed = esEditor();
+  const ms = [...new Set(P.tinas.map(r => mkey(tv(r, 'fecha'))).filter(Boolean))].sort().reverse();
+  const opts = (k, todos) => {
+    const base = P.tinas.filter(r => k !== 'fecha' || !F.mes || mkey(tv(r, 'fecha')) === F.mes);
+    const vs = [...new Set(base.map(r => tv(r, k)))], vac = vs.includes('');
+    const l = vs.filter(Boolean).sort(k === 'fecha' ? (a, b) => dkey(a).localeCompare(dkey(b)) : (a, b) => a.localeCompare(b, 'es', { numeric: true }));
+    return `<option value="">${todos}</option>` + l.map(v => `<option ${F[k] === v ? 'selected' : ''}>${esc(v)}</option>`).join('') + (vac ? `<option value="__vacio" ${F[k] === '__vacio' ? 'selected' : ''}>Sin dato</option>` : '');
+  };
+  const vis = filtrarTinas();
+  let grupos = '', g = [];
+  PCOLS.forEach(x => { const l = g[g.length - 1]; l && l[0] === x[3] ? l[1]++ : g.push([x[3], 1]); });
+  grupos = g.map(([k, n], i) => `<th colspan="${n}" ${i === 0 ? 'class="fx"' : ''}>${PG[k]}</th>`).join('') + (ed ? '<th></th>' : '');
+  const cab = PCOLS.map(x => `<th class="${x[2] === 'c' ? 'c' : ''} ${x[0] === 'fecha' ? 'fx' : ''}">${x[1]}</th>`).join('') + (ed ? '<th></th>' : '');
+  const filas = vis.map(r => '<tr>' + PCOLS.map(([k, , t]) => {
+    if (t === 'c') return `<td class="c" data-c="${r.id}-${k}">${minutos(r[PCALC[k][0]], r[PCALC[k][1]])}</td>`;
+    const w = (r.dud || []).includes(k) ? 'w' : '', fx = k === 'fecha' ? 'fx' : '';
+    return ed ? `<td class="${w} ${fx}"><input data-id="${r.id}" data-k="${k}" value="${esc(r[k])}" class="${k === 'fecha' ? 'fe' : k === 'lote' ? 'lo' : ''}" ${t === 't' ? 'placeholder="hh:mm"' : ''}></td>`
+      : `<td class="${w} ${fx}">${esc(r[k])}</td>`;
+  }).join('') + (ed ? `<td class="x"><button title="Borrar tina" onclick="borrarTina('${r.id}')">✕</button></td>` : '') + '</tr>').join('');
+  c.innerHTML = `<div class="panel">
+    <div class="herr">
+      <label style="margin:0">Mes<select data-f="mes"><option value="">Todos</option>${ms.map(k => `<option value="${k}" ${F.mes === k ? 'selected' : ''}>${mlab(k)}</option>`).join('')}</select></label>
+      <label style="margin:0">Día<select data-f="fecha">${opts('fecha', 'Todos')}</select></label>
+      <label style="margin:0">Tina<select data-f="tina">${opts('tina', 'Todas')}</select></label>
+      <label style="margin:0">ADC<select data-f="adc">${opts('adc', 'Todos')}</select></label>
+      <label style="margin:0">Fermento<select data-f="ferm">${opts('ferm', 'Todos')}</select></label>
+      <label style="margin:0">Revisión<select data-f="dud"><option value="">Todas</option><option value="1" ${F.dud ? 'selected' : ''}>Con celdas en amarillo</option></select></label>
+    </div>
+    ${ed ? `<div class="herr"><input type="date" id="tFecha" style="flex:0;min-width:150px" value="${hoyIso()}"><button class="btn sec chico" id="tAgregar">+ Agregar tina</button><span class="aviso" id="tMsg"></span></div>` : ''}
+    <p class="aviso" style="margin:0 0 8px">${vis.length} de ${P.tinas.length} tinas. <span style="background:#fff3a6;padding:0 6px">Amarillo</span> = dato dudoso o ilegible. <span style="background:#e6eef8;padding:0 6px">Azul</span> = minutos calculados solos con las horas.${ed ? ' Tocá una celda para corregirla: se guarda al salir de la celda.' : ''}</p>
+    <div class="tw"><table class="tinas"><thead><tr>${grupos}</tr><tr>${cab}</tr></thead><tbody>${filas || `<tr><td colspan="${PCOLS.length}" class="aviso" style="text-align:left">No hay tinas con esos filtros.</td></tr>`}</tbody></table></div></div>`;
+  c.querySelector('.herr').onchange = e => { const k = e.target.dataset.f; if (!k) return; F[k] = e.target.value; if (k === 'mes') F.fecha = ''; vTabla(c); };
+  if (!ed) return;
+  c.querySelector('tbody').addEventListener('change', async e => {
+    const i = e.target; if (!i.dataset.k) return;
+    const r = P.tinas.find(x => x.id === i.dataset.id), k = i.dataset.k, v = i.value.trim(), antes = r[k];
+    if (PCOLS.find(x => x[0] === k)[2] === 't' && v && !/^\d{1,2}:\d{2}$/.test(v)) { alert('La hora va como hh:mm, por ejemplo 13:45'); i.value = antes; return; }
+    r[k] = v; i.parentElement.classList.remove('w'); r.dud = (r.dud || []).filter(x => x !== k);
+    for (const q in PCALC) { const td = c.querySelector(`[data-c="${r.id}-${q}"]`); if (td) td.textContent = minutos(r[PCALC[q][0]], r[PCALC[q][1]]); }
+    i.style.outline = '2px solid #e3c79b';
+    try { await api('guardarTina', { id: r.id, k, v }); i.style.outline = ''; }
+    catch (x) { r[k] = antes; i.value = antes; i.style.outline = '2px solid var(--rojo)'; alert('No se guardó: ' + x.message); }
+  });
+  tAgregar.onclick = async () => {
+    const f = isoDmy(tFecha.value); if (!f) { tMsg.textContent = 'Elegí la fecha.'; return; }
+    tAgregar.disabled = true; tMsg.textContent = 'Agregando…';
+    try {
+      const d = await api('agregarTina', { fecha: f });
+      P.tinas.push({ id: d.id, ord: d.ord, fecha: f, dud: [], obs: '' });
+      Object.assign(F, { mes: mkey(f), fecha: f, tina: '', adc: '', ferm: '', dud: '' }); vTabla(c);
+    } catch (x) { tMsg.textContent = x.message; tAgregar.disabled = false; }
+  };
+}
+async function borrarTina(id) {
+  const r = P.tinas.find(x => x.id === id);
+  if (!confirm(`¿Borrar la tina ${r.tina || ''} del ${r.fecha}? Queda registrado en el historial.`)) return;
+  try { await api('borrarTina', { id }); P.tinas = P.tinas.filter(x => x.id !== id); vProd(vistaSec); } catch (x) { alert(x.message); }
+}
+
+function vResumenDia(c) {
+  const nuevo = () => ({ n: 0, l: 0, ln: 0, p: 0, pn: 0, k: 0, kn: 0, f: new Set(), fn: 0 });
+  const sumar = (g, r) => {
+    g.n++; const l = numAr(r.lts), p = numAr(r.ph), k = minutos(r.fin, r.phh), f = tv(r, 'ferm');
+    if (l != null) { g.l += l; g.ln++; } if (p != null) { g.p += p; g.pn++; } if (k !== '') { g.k += k; g.kn++; } if (f) { g.f.add(f); g.fn++; }
+  };
+  const por = new Map(), T = nuevo();
+  P.tinas.forEach(r => { const f = tv(r, 'fecha') || 'Sin fecha'; if (!por.has(f)) por.set(f, nuevo()); sumar(por.get(f), r); sumar(T, r); });
+  if (!por.size) { c.innerHTML = '<div class="panel aviso">Todavía no hay tinas cargadas.</div>'; return; }
+  const ks = [...por.keys()].sort((a, b) => dkey(a).localeCompare(dkey(b)));
+  const conF = ks.filter(k => dkey(k)[0] !== '~'), ult = conF[conF.length - 1] || ks[ks.length - 1];
+  const sel = P.dia && (P.dia === '*' || por.has(P.dia)) ? P.dia : ult, g = sel === '*' ? T : por.get(sel);
+  const fer = g => [...g.f].sort().join(' / ');
+  const falta = (m, n) => m < n ? `<br><small class="aviso">${m} de ${n} tinas</small>` : '';
+  const kp = (t, v, u, m) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="aviso">${u}${m < g.n ? ` · ${m ? m + ' de ' + g.n + ' tinas' : 'sin dato'}` : ''}</div></div>`;
+  const fila = (nom, g, cls) => `<tr class="${cls || ''}"><td>${esc(nom)}</td><td class="num">${g.n}</td><td class="num">${g.ln ? fmt(g.l) : '–'}${g.ln ? falta(g.ln, g.n) : ''}</td>
+    <td class="num">${g.pn ? fmt(g.p / g.pn, 2) : '–'}${g.pn ? falta(g.pn, g.n) : ''}</td><td class="num">${g.kn ? Math.round(g.k / g.kn) : '–'}${g.kn ? falta(g.kn, g.n) : ''}</td><td>${g.fn ? esc(fer(g)) : '–'}</td></tr>`;
+  c.innerHTML = `<div class="panel"><div class="herr"><label style="margin:0">Día<select id="rDia">${ks.map(k => `<option ${k === sel ? 'selected' : ''}>${esc(k)}</option>`).join('')}${ks.length > 1 ? `<option value="*" ${sel === '*' ? 'selected' : ''}>Todos los días</option>` : ''}</select></label></div>
+    <div class="kpis5">${kp('Tinas', g.n, g.n === 1 ? 'tina' : 'tinas', g.n)}${kp('Litros procesados', g.ln ? fmt(g.l) : '–', 'litros', g.ln)}${kp('pH promedio', g.pn ? fmt(g.p / g.pn, 2) : '–', 'último pH', g.pn)}${kp('Curva de pH', g.kn ? Math.round(g.k / g.kn) : '–', 'min promedio', g.kn)}${kp('Fermento', g.fn ? esc(fer(g)) : '–', '', g.fn)}</div></div>
+    <div class="panel"><h2>Todos los días</h2><div style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th class="num">Tinas</th><th class="num">Litros</th><th class="num">pH promedio</th><th class="num">Curva de pH (min)</th><th>Fermento</th></tr></thead>
+    <tbody>${ks.slice().reverse().map(k => fila(k, por.get(k), k === sel ? 'sel' : '')).join('')}${ks.length > 1 ? fila('Total', T, 'tot') : ''}</tbody></table></div>
+    <p class="aviso">Litros = suma de los litros de leche de las tinas del día. pH promedio = promedio del último pH de cada tina. Curva de pH = minutos del final del vaciado al último pH, promediados.</p></div>`;
+  rDia.onchange = () => { P.dia = rDia.value; vResumenDia(c); };
+}
+
+/* ---------- Importar desde las páginas anteriores (solo RP) ---------- */
+function vImportarTinas(c) {
+  c.innerHTML = `<div class="panel"><h2>Traer las tinas de la página anterior</h2>
+    <p class="aviso">1. Abrí la página <b>Tabla de producción por tina</b> en Claude, entrá a la solapa <b>Tabla</b>, tocá <b>Quitar filtros</b> si aparece y después <b>Descargar Excel</b>.<br>
+    2. Subí acá ese archivo (<code>tabla_produccion.xlsx</code>). Las tinas que ya estén cargadas no se duplican, así que podés repetirlo sin problema.</p>
+    <input type="file" id="iArch" accept=".xlsx"><div class="acciones" style="justify-content:flex-start"><button class="btn" id="iBtn">Importar</button></div>
+    <p class="aviso" id="iMsg"></p></div>`;
+  iBtn.onclick = async () => {
+    const f = iArch.files[0]; if (!f) { iMsg.textContent = 'Elegí el archivo.'; return; }
+    iBtn.disabled = true; iMsg.textContent = 'Leyendo el Excel…';
+    try {
+      const X = await cargarXlsx(), wb = X.read(await f.arrayBuffer(), { type: 'array', cellStyles: true }), ws = wb.Sheets[wb.SheetNames[0]];
+      const rg = X.utils.decode_range(ws['!ref']), cel = (r, c) => ws[X.utils.encode_cell({ r, c })];
+      let hr = -1; for (let r = rg.s.r; r <= Math.min(rg.e.r, 10); r++) { const v = cel(r, 0); if (v && String(v.v).trim() === 'Fecha de elaboración') { hr = r; break; } }
+      if (hr < 0) throw new Error('No reconozco el archivo: tiene que ser el Excel de la Tabla de producción por tina.');
+      const porNombre = Object.fromEntries(PCOLS.map(x => [x[1], x])), mapa = [];
+      for (let col = rg.s.c; col <= rg.e.c; col++) { const v = cel(hr, col); const x = v && porNombre[String(v.v).trim()]; if (x && x[2] !== 'c') mapa.push([col, x]); }
+      const filas = [];
+      for (let r = hr + 1; r <= rg.e.r; r++) {
+        const o = { dud: [] };
+        mapa.forEach(([col, [k, , t]]) => {
+          const z = cel(r, col); let v = z ? z.v : '';
+          if (t === 't' && typeof v === 'number') { const m = Math.round(v * 1440) % 1440; v = pad2(Math.floor(m / 60)) + ':' + pad2(m % 60); }
+          if (k === 'fecha' && typeof v === 'number') { const d = X.SSF.parse_date_code(v); v = pad2(d.d) + '/' + pad2(d.m) + '/' + d.y; }
+          o[k] = v == null ? '' : String(v).trim();
+          const rgb = z && z.s && z.s.fgColor && z.s.fgColor.rgb; if (rgb && /FFF200$/i.test(rgb)) o.dud.push(k);
+        });
+        if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(o.fecha)) filas.push(o);
+      }
+      if (!filas.length) throw new Error('El archivo no tiene tinas.');
+      let ag = 0, rep = 0;
+      for (let i = 0; i < filas.length; i += 150) {
+        iMsg.textContent = `Guardando ${Math.min(i + 150, filas.length)} de ${filas.length}…`;
+        const d = await api('importarTinas', { filas: filas.slice(i, i + 150) }); ag += d.agregadas; rep += d.repetidas;
+      }
+      P.tinas = null; P.F.mes = null;
+      iMsg.textContent = `Listo: ${ag} tinas nuevas${rep ? `, ${rep} ya estaban cargadas` : ''}. Están en la solapa Tabla.`;
+    } catch (x) { iMsg.textContent = x.message; }
+    iBtn.disabled = false;
+  };
+}
+
+/* ---------- Materia prima: litros recibidos ---------- */
+var MP = { dias: null, tab: 'resumen', d0: '', d1: '', cams: [{ ch: null, ac: null }], editando: null };
+const DSEM = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const dsem = f => DSEM[new Date(f + 'T12:00:00').getDay()];
+const stock = r => r.s1 == null || r.s2 == null ? null : r.s1 + r.s2;
+const camL = c => (c.ch || 0) + (c.ac || 0);
+const masDias = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+
+async function vMp(el) {
+  const tabs = [['resumen', 'Resumen']].concat(esEditor() ? [['cargar', 'Cargar día'], ['importar', 'Importar']] : []);
+  if (!tabs.some(t => t[0] === MP.tab)) MP.tab = 'resumen';
+  const c = subTabs(el, tabs, MP.tab, t => { MP.tab = t; vMp(el); });
+  if (MP.tab === 'importar') return vImportarRecibo(c);
+  if (!MP.dias) {
+    c.innerHTML = '<div class="cargando">Cargando días…</div>';
+    try { MP.dias = (await api('recibo')).recibo; } catch (x) { c.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; return; }
+  }
+  (MP.tab === 'resumen' ? vMpResumen : vMpCargar)(c);
+}
+
+function vMpResumen(c) {
+  const a = MP.d0, b = MP.d1, R = MP.dias.filter(r => (!a || r.fecha >= a) && (!b || r.fecha <= b));
+  const conL = R.filter(r => r.lts != null), conS = R.filter(r => stock(r) != null), suma = conL.reduce((s, r) => s + r.lts, 0);
+  const nc = R.reduce((s, r) => s + (r.cam || []).length, 0), lc = R.reduce((s, r) => s + (r.cam || []).reduce((t, x) => t + camL(x), 0), 0), ult = conS[conS.length - 1];
+  const per = a && b ? `Del ${isoDmy(a)} al ${isoDmy(b)}` : a ? `Desde el ${isoDmy(a)}` : b ? `Hasta el ${isoDmy(b)}` : 'Todo lo cargado';
+  const kp = (t, v, u) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="aviso">${u}</div></div>`;
+  const n = v => v == null ? '<td class="num falta">falta</td>' : `<td class="num">${fmt(v)}</td>`;
+  c.innerHTML = `<div class="panel"><div class="herr">
+      <label style="margin:0">Desde<input type="date" id="mD0" value="${a}"></label><label style="margin:0">Hasta<input type="date" id="mD1" value="${b}"></label></div>
+    <div class="herr"><button class="btn sec chico" data-r="sem">Esta semana</button><button class="btn sec chico" data-r="7">Últimos 7 días</button><button class="btn sec chico" data-r="mes">Este mes</button><button class="btn sec chico" data-r="mesp">Mes pasado</button><button class="btn sec chico" data-r="todo">Todo</button></div>
+    <p class="aviso">${per}: ${R.length} ${R.length === 1 ? 'día cargado' : 'días cargados'}${R.length - conL.length ? ` · faltan los litros de ${R.length - conL.length}` : ''}${R.length - conS.length ? ` · falta el stock de ${R.length - conS.length}` : ''}.</p>
+    <div class="kpis">${kp('Litros recibidos', conL.length ? fmt(suma) + ' L' : '—', conL.length ? `suma de ${conL.length} días` : 'sin datos')}${kp('Promedio por día', conL.length ? fmt(Math.round(suma / conL.length)) + ' L' : '—', 'sobre los días con litros')}${kp('Camiones', nc || '—', nc ? fmt(Math.round(lc / nc)) + ' L por camión en promedio' : '')}${kp('Stock final al cierre', ult ? fmt(stock(ult)) + ' L' : '—', ult ? 'planilla del ' + isoDmy(ult.fecha) : 'sin stock cargado')}</div></div>
+    <div class="panel"><h2>Por día</h2><p class="aviso" style="margin-top:0">El stock final es lo que queda en los silos para elaborar al día siguiente (Silo 1 + Silo 2).</p>
+    <div style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th class="num">Camiones</th><th class="num">Litros recibidos</th><th class="num">Silo 1</th><th class="num">Silo 2</th><th class="num">Stock final</th><th>Observaciones</th></tr></thead><tbody>
+    ${R.slice().reverse().map(r => `<tr><td style="white-space:nowrap">${dsem(r.fecha)} ${isoDmy(r.fecha)}</td><td class="num" title="${esc((r.cam || []).map((x, i) => `Camión ${i + 1}: ${fmt(camL(x))} L`).join(' · '))}">${(r.cam || []).length || ''}</td>${n(r.lts)}${n(r.s1)}${n(r.s2)}${n(stock(r))}<td style="white-space:normal;min-width:200px;font-size:12px;color:var(--gris)">${esc(r.obs)}</td></tr>`).join('') || '<tr><td colspan="7" class="aviso">No hay días en ese período.</td></tr>'}
+    ${R.length > 1 ? `<tr class="tot"><td>Total del período</td><td class="num">${nc || ''}</td><td class="num">${conL.length ? fmt(suma) : '—'}</td><td></td><td></td><td></td><td></td></tr>` : ''}</tbody></table></div></div>`;
+  mD0.onchange = mD1.onchange = () => { MP.d0 = mD0.value; MP.d1 = mD1.value; vMpResumen(c); };
+  c.querySelector('[data-r]').parentElement.onclick = e => {
+    const r = e.target.dataset.r; if (!r) return; const h = hoyIso(), d = new Date();
+    if (r === 'sem') { const ini = masDias(h, -new Date(h + 'T12:00:00').getDay()); MP.d0 = ini; MP.d1 = masDias(ini, 6); }
+    if (r === '7') { MP.d0 = masDias(h, -6); MP.d1 = h; }
+    if (r === 'mes') { MP.d0 = h.slice(0, 8) + '01'; MP.d1 = masDias(masDias(h.slice(0, 8) + '01', 32).slice(0, 8) + '01', -1); }
+    if (r === 'mesp') { const p = new Date(d.getFullYear(), d.getMonth() - 1, 1); MP.d0 = p.getFullYear() + '-' + pad2(p.getMonth() + 1) + '-01'; MP.d1 = masDias(h.slice(0, 8) + '01', -1); }
+    if (r === 'todo') { MP.d0 = ''; MP.d1 = ''; }
+    vMpResumen(c);
+  };
+}
+
+function vMpCargar(c) {
+  const e = MP.editando;
+  c.innerHTML = `<div class="panel"><h2>${e ? 'Corregir el ' + isoDmy(e.fecha) : 'Cargar un día'}</h2>
+    <p class="aviso" style="margin-top:0">Datos del Registro diario de recibo (RE-PRO-18): los litros de cada camión (en Observaciones: chasis y acoplado) y el stock de los silos del pie de la planilla. Si elegís una fecha ya cargada, se abre para corregirla.</p>
+    <div class="fila3"><div><label>Fecha de la planilla</label><input type="date" id="mF" value="${e ? e.fecha : ''}"></div>
+      <div><label>Stock Silo 1 (L)</label><input id="mS1" inputmode="numeric" value="${e && e.s1 != null ? fmt(e.s1) : ''}"></div>
+      <div><label>Stock Silo 2 (L)</label><input id="mS2" inputmode="numeric" value="${e && e.s2 != null ? fmt(e.s2) : ''}"></div></div>
+    <label>Litros por camión</label><div id="mCams"></div>
+    <button class="btn sec chico" id="mMas" style="margin-top:8px">+ Agregar camión</button>
+    <div class="fila3" style="margin-top:4px"><div><label>Litros recibidos en el día</label><input id="mL" inputmode="numeric" placeholder="se suma solo"></div>
+      <div style="grid-column:span 2"><label>Observaciones</label><input id="mO" maxlength="500" value="${esc(e ? e.obs : '')}"></div></div>
+    <p class="aviso" id="mTot"></p>
+    <div class="acciones" style="justify-content:flex-start"><button class="btn" id="mGuardar">Guardar día</button><button class="btn sec" id="mLimpiar">Limpiar</button></div>
+    <p class="aviso" id="mMsg"></p></div>
+    <div class="panel"><h2>Días cargados</h2><div style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th class="num">Camiones</th><th class="num">Litros</th><th class="num">Stock final</th><th></th></tr></thead><tbody>
+    ${MP.dias.slice().reverse().map(r => `<tr><td>${dsem(r.fecha)} ${isoDmy(r.fecha)}</td><td class="num">${(r.cam || []).length || ''}</td><td class="num">${r.lts == null ? '<span class="aviso">falta</span>' : fmt(r.lts)}</td><td class="num">${stock(r) == null ? '<span class="aviso">falta</span>' : fmt(stock(r))}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="btn sec chico" data-ed="${r.fecha}">Editar</button> <button class="btn peligro chico" data-bo="${r.fecha}">Borrar</button></td></tr>`).join('') || '<tr><td colspan="5" class="aviso">Todavía no hay días cargados.</td></tr>'}</tbody></table></div></div>`;
+  MP.cams = e && e.cam && e.cam.length ? e.cam.map(x => ({ ch: x.ch ?? null, ac: x.ac ?? null })) : [{ ch: null, ac: null }];
+  const sumar = () => {
+    const ok = MP.cams.filter(x => x.ch != null || x.ac != null);
+    if (ok.length) { mL.value = fmt(ok.reduce((s, x) => s + camL(x), 0)); mL.readOnly = true; } else { mL.readOnly = false; }
+    const a = entero(mS1.value), b = entero(mS2.value); mTot.textContent = a != null && b != null ? `Stock final para el día siguiente: ${fmt(a + b)} L` : '';
+  };
+  const camiones = () => {
+    mCams.innerHTML = MP.cams.map((x, i) => `<div class="cam"><span class="aviso">Camión ${i + 1}</span><input data-i="${i}" data-k="ch" inputmode="numeric" placeholder="Chasis (L)" value="${x.ch != null ? fmt(x.ch) : ''}"><input data-i="${i}" data-k="ac" inputmode="numeric" placeholder="Acoplado (L)" value="${x.ac != null ? fmt(x.ac) : ''}"><button class="btn peligro chico" data-q="${i}" title="Quitar camión">×</button></div>`).join('');
+  };
+  camiones(); if (e && !(e.cam || []).length && e.lts != null) mL.value = fmt(e.lts); sumar();
+  mCams.oninput = ev => { const i = ev.target.dataset.i; if (i == null) return; MP.cams[i][ev.target.dataset.k] = entero(ev.target.value); sumar(); };
+  mCams.onclick = ev => { const q = ev.target.dataset.q; if (q == null) return; MP.cams.splice(q, 1); if (!MP.cams.length) MP.cams = [{ ch: null, ac: null }]; camiones(); sumar(); };
+  mMas.onclick = () => { MP.cams.push({ ch: null, ac: null }); camiones(); };
+  mS1.oninput = mS2.oninput = sumar;
+  mF.onchange = () => { const r = MP.dias.find(x => x.fecha === mF.value); if (r) { MP.editando = r; vMpCargar(c); mMsg.textContent = `El ${isoDmy(r.fecha)} ya estaba cargado: se abrió para corregir.`; } };
+  mLimpiar.onclick = () => { MP.editando = null; vMpCargar(c); };
+  mGuardar.onclick = async () => {
+    if (!mF.value) { mMsg.textContent = 'Elegí la fecha de la planilla.'; return; }
+    const cam = MP.cams.filter(x => x.ch != null || x.ac != null);
+    const r = { fecha: mF.value, cam, lts: cam.length ? null : entero(mL.value), s1: entero(mS1.value), s2: entero(mS2.value), obs: mO.value.trim() };
+    if (!cam.length && r.lts == null && r.s1 == null && r.s2 == null) { mMsg.textContent = 'Cargá los litros de los camiones o el stock de los silos.'; return; }
+    mGuardar.disabled = true; mMsg.textContent = 'Guardando…';
+    try { await api('guardarRecibo', { r }); MP.dias = null; MP.editando = null; await vMp(vistaSec); }
+    catch (x) { mMsg.textContent = x.message; mGuardar.disabled = false; }
+  };
+  c.querySelector('tbody').onclick = async ev => {
+    const ed = ev.target.dataset.ed, bo = ev.target.dataset.bo;
+    if (ed) { MP.editando = MP.dias.find(x => x.fecha === ed); vMpCargar(c); window.scrollTo(0, 0); }
+    if (bo && confirm(`¿Borrar el ${isoDmy(bo)}? Queda registrado en el historial.`)) {
+      try { await api('borrarRecibo', { fecha: bo }); MP.dias = MP.dias.filter(x => x.fecha !== bo); vMpCargar(c); } catch (x) { alert(x.message); }
+    }
+  };
+}
+
+function vImportarRecibo(c) {
+  c.innerHTML = `<div class="panel"><h2>Traer los litros recibidos de la página anterior</h2>
+    <p class="aviso">1. Abrí la página <b>Materia prima</b> en Claude, entrá a <b>Litros recibidos</b>, solapa <b>Resumen</b>, tocá <b>Todo</b> y después <b>Descargar Excel</b>.<br>
+    2. Subí acá ese archivo (<code>Litros_recibidos.xlsx</code>). Los días que ya estén cargados no se pisan.</p>
+    <input type="file" id="iArch" accept=".xlsx"><div class="acciones" style="justify-content:flex-start"><button class="btn" id="iBtn">Importar</button></div>
+    <p class="aviso" id="iMsg"></p></div>`;
+  iBtn.onclick = async () => {
+    const f = iArch.files[0]; if (!f) { iMsg.textContent = 'Elegí el archivo.'; return; }
+    iBtn.disabled = true; iMsg.textContent = 'Leyendo el Excel…';
+    try {
+      const X = await cargarXlsx(), wb = X.read(await f.arrayBuffer(), { type: 'array' });
+      const hoja = n => wb.Sheets[n] ? X.utils.sheet_to_json(wb.Sheets[n], { defval: null }) : null;
+      const dias = hoja('Litros recibidos'), cams = hoja('Por camión') || [];
+      if (!dias) throw new Error('No encuentro la hoja «Litros recibidos»: subí el Excel que se descarga de Litros recibidos.');
+      const num = v => v == null || v === '' ? null : typeof v === 'number' ? v : entero(v);
+      const fIso = v => typeof v === 'number' ? (d => d.y + '-' + pad2(d.m) + '-' + pad2(d.d))(X.SSF.parse_date_code(v)) : dmyIso(v);
+      const porDia = {};
+      cams.forEach(x => { const k = fIso(x['Fecha']); if (!k) return; (porDia[k] ||= []).push({ n: x['Camión'], ch: num(x['Chasis (L)']), ac: num(x['Acoplado (L)']) }); });
+      const filas = dias.map(x => {
+        const fecha = fIso(x['Fecha']); if (!fecha) return null;
+        const cam = (porDia[fecha] || []).sort((a, b) => a.n - b.n).map(({ ch, ac }) => ({ ch, ac }));
+        return { fecha, cam, lts: num(x['Litros recibidos']), s1: num(x['Stock Silo 1 (L)']), s2: num(x['Stock Silo 2 (L)']), obs: x['Observaciones'] || '' };
+      }).filter(Boolean);
+      if (!filas.length) throw new Error('El archivo no tiene días.');
+      const d = await api('importarRecibo', { filas });
+      MP.dias = null;
+      iMsg.textContent = `Listo: ${d.agregadas} días nuevos${d.repetidas ? `, ${d.repetidas} ya estaban cargados` : ''}. Están en la solapa Resumen.`;
+    } catch (x) { iMsg.textContent = x.message; }
+    iBtn.disabled = false;
+  };
+}
 
 /* ---------- Inicio ---------- */
 if (S.token) cargar().catch(() => salir());
