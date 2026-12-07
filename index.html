@@ -176,6 +176,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <button data-sec="stock" class="activo">Stock</button>
       <button data-sec="prod">Producción</button>
       <button data-sec="mp">Materia prima</button>
+      <button data-sec="rend">Rendimiento</button>
     </nav>
     <div class="fechastock" id="fechaStock"></div>
     <div class="kpis" id="kpis">
@@ -255,13 +256,13 @@ document.getElementById('formLogin').addEventListener('submit', async e => {
 
 function salir() {
   localStorage.removeItem('stk_token'); S.token = null; S.inicio = false; S.tab = 'resumen'; S.sec = 'stock';
-  if (window.P) { P.tinas = null; P.F.mes = null; } if (window.MP) MP.dias = null; if (window.CAL) { CAL.datos = null; SIL.datos = null; }
+  if (window.P) { P.tinas = null; P.F.mes = null; } if (window.MP) MP.dias = null; if (window.CAL) { CAL.datos = null; SIL.datos = null; REND.datos = null; }
   document.getElementById('app').classList.add('oculto');
   document.getElementById('login').classList.remove('oculto');
 }
 document.getElementById('btnSalir').onclick = salir;
 document.getElementById('btnActualizar').onclick = async () => {
-  if (window.P) P.tinas = null; if (window.MP) MP.dias = null; if (window.CAL) { CAL.datos = null; SIL.datos = null; }
+  if (window.P) P.tinas = null; if (window.MP) MP.dias = null; if (window.CAL) { CAL.datos = null; SIL.datos = null; REND.datos = null; }
   await cargar();
 };
 
@@ -319,7 +320,7 @@ document.getElementById('tabs').addEventListener('click', e => {
   pintar();
 });
 
-const TITULOS = { stock: 'Stock producto terminado', prod: 'Registros producción', mp: 'Materia prima' };
+const TITULOS = { stock: 'Stock producto terminado', prod: 'Registros producción', mp: 'Materia prima', rend: 'Rendimiento operativo' };
 function pintar() {
   S.sec = S.sec || 'stock';
   const enStock = S.sec === 'stock';
@@ -329,7 +330,7 @@ function pintar() {
   document.getElementById('kpis').classList.toggle('oculto', !enStock || S.usuario.rol === 'deposito');
   vistaSec.classList.toggle('oculto', enStock);
   btnExcel.classList.toggle('oculto', !enStock || !esEditor());
-  if (!enStock) { (S.sec === 'prod' ? vProd : vMp)(vistaSec); return; }
+  if (!enStock) { ({ prod: vProd, mp: vMp, rend: REND.vista })[S.sec](vistaSec); return; }
   const conKg = S.pos.filter(p => p.kg);
   const kg = conKg.reduce((a, p) => a + p.kg, 0);
   const un = S.pos.reduce((a, p) => a + (p.unidades || 0), 0);
@@ -1204,8 +1205,8 @@ var SIL = (() => {
     return { n: R.length, L, K, rend: L ? K / L * 100 : null, smg: w('smg', R), sprot: w('sprot', R), tmg: w('tmg', R), tprot: w('tprot', R), kgp: pk ? K / pk : null, kgs: sk ? K / sk : null, vs, ef: vs && L ? K / L * 100 / vs * 100 : null };
   }
   function dibujar(c) {
-    const T = M.datos.silos, R0 = T.filter(r => (!st.d0 || r.fecha >= st.d0) && (!st.d1 || r.fecha <= st.d1)), nx = R0.filter(r => r.exc).length, R = st.xi ? R0.filter(r => !r.exc) : R0;
-    if (!T.length) { c.innerHTML = `<div class="panel aviso">Todavía no hay días cargados.${esEditor() ? ' Traelos desde la pestaña Importar.' : ''}</div>`; return; }
+    const T = M.filas, R0 = T.filter(r => (!st.d0 || r.fecha >= st.d0) && (!st.d1 || r.fecha <= st.d1)), nx = R0.filter(r => r.exc).length, R = st.xi ? R0.filter(r => !r.exc) : R0;
+    if (!T.length) { c.innerHTML = `<div class="panel aviso">Todavía no hay días con composición de silo. Se arman solos con los datos de la sección Rendimiento (RE-PRO-52 y RE-PRO-49).</div>`; return; }
     const G = {}; R.forEach(r => (G[smar(r)] ||= []).push(r));
     const ks = Object.keys(G).sort((a, b) => (MK[scod(G[a][0])] || 9) - (MK[scod(G[b][0])] || 9) || a.localeCompare(b)), A = {};
     const marcas = ks.map(k => { const a = A[k] = agg(G[k]); return `<tr><td><i class="punto" style="background:var(--k${MK[scod(G[k][0])] || 4})"></i>${esc(k)}</td>` + [[a.n, 0], [a.L, 0], [a.rend, 3], [a.smg, 2], [a.sprot, 2], [a.tmg, 2], [a.tprot, 2], [a.kgp, 3], [a.kgs, 3], [a.vs, 3], [a.ef, 1]].map(q => `<td class="num">${f2(q[0], q[1])}</td>`).join('') + '</tr>'; }).join('');
@@ -1234,7 +1235,7 @@ var SIL = (() => {
     sTodo.onclick = () => { st.d0 = st.d1 = ''; dibujar(c); }; sXi.onchange = () => { st.xi = sXi.checked; dibujar(c); };
     sDias.onchange = async e => { const f = e.target.dataset.f; if (!f || !esEditor()) return; const r = T.find(x => x.fecha === f), exc = e.target.checked;
       const inc = exc ? prompt('Motivo del incidente (opcional):', r.inc || '') : r.inc; if (exc && inc === null) { e.target.checked = false; return; }
-      try { await api('incidenteSilo', { fecha: f, exc, inc: inc || '' }); r.exc = exc; r.inc = inc || ''; dibujar(c); } catch (x) { e.target.checked = !exc; alert(x.message); } };
+      try { await api('incidenteSilo', { fecha: f, exc, inc: inc || '' }); T.filter(x => x.fecha === f).forEach(x => { x.exc = exc; x.inc = inc || ''; }); dibujar(c); } catch (x) { e.target.checked = !exc; alert(x.message); } };
     grafico(R0);
   }
   function grafico(R) {
@@ -1257,10 +1258,333 @@ var SIL = (() => {
     sv.onpointerover = ver; sv.onpointerdown = ver; sv.onfocusin = ver; sv.onpointerleave = () => { sTt.hidden = true; };
   }
   M.vista = async c => {
-    if (!M.datos) { c.innerHTML = '<div class="cargando">Cargando silos…</div>'; try { M.datos = await api('silos'); } catch (x) { c.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; return; } }
+    if (!M.datos) { c.innerHTML = '<div class="cargando">Cargando silos…</div>'; try { M.datos = await api('silos'); await REND.cargar().catch(() => {}); } catch (x) { c.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; return; } }
+    // Días importados de la página vieja + jornadas calculadas desde Rendimiento (estas mandan si están las dos)
+    const marca = {}, filas = {};
+    M.datos.silos.forEach(r => { if (r.exc || r.inc) marca[r.fecha] = { exc: r.exc, inc: r.inc }; if (r.litros > 0 && r.kg > 0) filas[r.fecha + '|' + r.lote] = { ...r }; });
+    if (REND.datos) { const calc = REND.filasSilos(), dias = new Set(calc.map(r => r.fecha));
+      Object.keys(filas).forEach(k => { if (dias.has(k.split('|')[0])) delete filas[k]; }); calc.forEach(r => filas[r.fecha + '|' + r.lote] = r); }
+    M.filas = Object.values(filas).map(r => ({ ...r, exc: !!(marca[r.fecha] || {}).exc, inc: (marca[r.fecha] || {}).inc || '' })).sort((a, b) => a.fecha.localeCompare(b.fecha));
     dibujar(c);
   };
   return M;
+})();
+
+/* ================= Rendimiento operativo ================= */
+var REND = (() => {
+  const nfm = d => new Intl.NumberFormat('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const N0 = nfm(0), N1 = nfm(1), N2 = nfm(2);
+  const fx = (v, f) => (v == null || !isFinite(v)) ? '–' : f.format(v);
+  const sg = (v, f) => (v == null || !isFinite(v)) ? '–' : (v > 0 ? '+' : '') + f.format(v);
+  const pct = v => (v == null || !isFinite(v)) ? '–' : N1.format(v * 100) + ' %';
+  const pct2 = v => (v == null || !isFinite(v)) ? '–' : N2.format(v * 100) + ' %';
+  const MES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  function toNum(v, miles) {
+    if (v == null || v === '') return null; if (typeof v === 'number') return isFinite(v) ? v : null;
+    let s = String(v).trim().replace(/\s/g, ''); if (!s || /^[-_–—]+$/.test(s)) return null;
+    if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    else if (s.includes(',')) s = s.replace(',', '.'); else if (miles && /^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+    const n = Number(s); return isFinite(n) ? n : null;
+  }
+  const isoD = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); if (t.getUTCFullYear() !== y || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) return null; return y + '-' + pad2(m) + '-' + pad2(d); };
+  function parseDate(v) { if (!v) return null; const s = String(v).trim(); let m;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s))) return isoD(+m[1], +m[2], +m[3]);
+    if ((m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/.exec(s))) { let y = +m[3]; if (y < 100) y += 2000; return isoD(y, +m[2], +m[1]); } return null; }
+  function cellDate(v) { if (v == null || v === '') return null;
+    if (typeof v === 'number') { if (v > 20000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5); return isoD(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); } return null; }
+    return parseDate(v); }
+  const fdate = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
+  const fdc = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) : '';
+  const dec = v => v == null ? '' : String(v).replace('.', ',');
+  const parseLote = l => { const m = /^([A-L])(\d{2})(\d{2})(\d{3})(\d{2}[A-Z])$/.exec(l || ''); return m ? { mes: 'ABCDEFGHIJKL'.indexOf(m[1]) + 1, dia: +m[2], anio: 2000 + +m[3], prod: m[4] } : null; };
+  const DEF = { Kg: 0.82, Kp: 0.75, k0: 0.1, f: 1.09, dens: 1.031, humDef: 48, umbral: 0.8, humMin: 30, humMax: 70, salMin: 0, salMax: 5, spec: { hum: [46, 49.5], ges: [41, 44], sal: [1, 1.5] },
+    productos: { '125': 'Mozzarella PIANO', '288': 'Mozzarella COOPAGRO', '488': 'Tybo', '773': 'Tybo marca blanca', '840': 'Mozzarella La Serenissima', '990': 'Mozzarella CASANTO' } };
+  const R = { datos: null, J: [], cfg: JSON.parse(JSON.stringify(DEF)), tab: 'resumen', from: '', to: '', year: null, f: { mes: '', prod: '', rev: false, off: false, fsmes: '', fsout: false } };
+
+  /* ----- cálculo (igual que la página anterior) ----- */
+  function lecheDe(fecha) {
+    const d = R.datos.leche[fecha]; if (!d) return null;
+    const t = (d.tinas || []).filter(x => x.litros > 0 && x.mg != null && x.prot != null);
+    if (t.length) { const L = t.reduce((a, x) => a + x.litros, 0); return { grasa: t.reduce((a, x) => a + x.litros * x.mg, 0) / L, prot: t.reduce((a, x) => a + x.litros * x.prot, 0) / L, litros: L, n: t.length }; }
+    if (d.grasa != null && d.prot != null) return { grasa: d.grasa, prot: d.prot, litros: d.litros ?? null, n: 0 };
+    return null;
+  }
+  const valida = m => { const c = R.cfg; if (m.humedad == null || m.humedad < c.humMin || m.humedad > c.humMax) return false; if (m.sal != null && (m.sal < c.salMin || m.sal > c.salMax)) return false; return true; };
+  function analisis(lote) {
+    const d = R.datos.fs[lote];
+    if (d) { const ms = Object.values(d.muestras || {}).filter(valida);
+      if (ms.length) { const av = k => { const v = ms.map(m => m[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+        return { humedad: av('humedad'), grasa: av('grasa'), prot: av('proteina'), sal: av('sal'), n: ms.length, fuente: 'FoodScan' }; } }
+    const h = R.datos.hist[lote]; if (h && h.humedad != null) return { ...h, fuente: 'histórico' };
+    return null;
+  }
+  function calc(r) {
+    const c = R.cfg, kg = (r.pt || 0) + (r.pnc || 0) + (r.pncdm || 0) + (r.cm || 0), prodCod = (r.lote || '').slice(5, 8);
+    const le = lecheDe(r.fecha), an = analisis(r.lote), hum = c.humDef;
+    const real = r.litros > 0 ? kg / r.litros : null;
+    const teo = le && r.litros > 0 ? ((c.Kp * le.prot + c.Kg * le.grasa) - c.k0) * c.f * c.dens / (1 - hum / 100) / 100 : null;
+    const dif = real != null && teo != null ? real - teo : null, efic = real != null && teo ? real / teo : null;
+    let estado = 'OK'; if (!(r.litros > 0)) estado = 'Sin litros'; else if (teo == null) estado = 'Sin datos de leche'; else if (efic < c.umbral) estado = 'Revisar';
+    const dLit = le && le.litros && r.litros > 0 ? le.litros / r.litros - 1 : null;
+    const gesQ = an && an.humedad != null && an.grasa != null ? an.grasa / (100 - an.humedad) * 100 : null;
+    return { ...r, kg, prodCod, humQ: an ? an.humedad : null, salQ: an ? an.sal : null, grasaQ: an ? an.grasa : null, protQ: an ? an.prot : null, gesQ, nMu: an ? an.n : 0, humFuente: an ? an.fuente : '',
+      grasa: le ? le.grasa : null, prot: le ? le.prot : null, litros49: le ? le.litros : null, dLit, real, teo, dif, efic, estado, teoKg: teo != null ? teo * r.litros : null };
+  }
+  function armar() { R.J = Object.entries(R.datos.prod).map(([key, r]) => calc({ key, ...r })).sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : (a.lote < b.lote ? 1 : -1)); }
+  function agg(list) {
+    const a = { n: list.length, litros: 0, kg: 0, scrap: 0, pnc: 0, pncdm: 0, cm: 0, litrosC: 0, kgC: 0, teoKg: 0, rev: 0 };
+    for (const j of list) { a.litros += j.litros || 0; a.kg += j.kg; a.scrap += j.scrap || 0; a.pnc += j.pnc || 0; a.pncdm += j.pncdm || 0; a.cm += j.cm || 0; if (j.teo != null) { a.litrosC += j.litros; a.kgC += j.kg; a.teoKg += j.teoKg; } if (j.estado === 'Revisar') a.rev++; }
+    a.real = a.litrosC > 0 ? a.kgC / a.litrosC : null; a.teo = a.litrosC > 0 ? a.teoKg / a.litrosC : null; a.dif = a.real != null && a.teo != null ? a.real - a.teo : null; a.efic = a.teoKg > 0 ? a.kgC / a.teoKg : null;
+    a.despKg = a.pnc + a.pncdm + a.cm + a.scrap; a.desp = (a.kg + a.scrap) > 0 ? a.despKg / (a.kg + a.scrap) : null; return a;
+  }
+  const prodName = c => R.cfg.productos[c] || c || '';
+  const mean = a => { const v = a.filter(x => x != null && isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+  const mlabel = m => MES[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4);
+  const meses = l => [...new Set(l.map(j => j.fecha.slice(0, 7)))].sort().reverse();
+  const pill = j => `<span class="chip ${j.estado === 'OK' ? 'coop' : 'otro'}" style="${j.estado === 'Revisar' ? 'background:#f6dcd8;color:var(--rojo)' : ''}">${esc(j.estado)}</span>`;
+  const ROJO = 'style="color:var(--rojo);font-weight:800"';
+
+  async function cargar(forzar) {
+    if (R.datos && !forzar) return;
+    R.datos = await api('rend');
+    R.cfg = { ...DEF, ...(R.datos.cfg || {}), productos: { ...DEF.productos, ...((R.datos.cfg || {}).productos || {}) }, spec: { ...DEF.spec, ...((R.datos.cfg || {}).spec || {}) } };
+    armar();
+  }
+
+  /* ----- vistas ----- */
+  function vResumen(c) {
+    const act = R.J.filter(j => !j.anulada);
+    if (!act.length) { c.innerHTML = `<div class="panel aviso">Todavía no hay jornadas.${esEditor() ? ' Cargalas en la pestaña Cargar.' : ''}</div>`; return; }
+    const ds = act.map(j => j.fecha).sort(), list = act.filter(j => (!R.from || j.fecha >= R.from) && (!R.to || j.fecha <= R.to)), t = agg(list);
+    const kp = (col, k, v, u) => `<div class="kpi"><div class="t" style="color:${col}">${k}</div><div class="v">${v}</div><div class="aviso">${u}</div></div>`;
+    c.innerHTML = `<div class="panel"><div class="herr"><label style="margin:0">Desde<input type="date" id="rF" value="${R.from}" min="${ds[0]}" max="${ds[ds.length - 1]}"></label><label style="margin:0">Hasta<input type="date" id="rT" value="${R.to}" min="${ds[0]}" max="${ds[ds.length - 1]}"></label></div>
+      <div class="herr"><button class="btn sec chico" data-r="30">Últimos 30 días</button><button class="btn sec chico" data-r="mes">Último mes</button><button class="btn sec chico" data-r="anio">Este año</button><button class="btn sec chico" data-r="todo">Todo</button></div>
+      ${list.length ? `<div class="kpis5">${kp('#3d7a27', 'Rendimiento real', fx(t.real != null ? t.real * 100 : null, N2), 'kg de queso cada 100 L')}${kp('#b5500e', 'Rendimiento teórico', fx(t.teo != null ? t.teo * 100 : null, N2), 'kg de queso cada 100 L')}${kp('#6b2f9c', 'Diferencia', sg(t.dif != null ? t.dif * 100 : null, N2), 'real − teórico')}${kp('var(--verde)', 'Eficiencia', pct(t.efic), `${t.rev} a revisar de ${t.n}`)}${kp('var(--verde)', 'Coef. de desperdicio', pct2(t.desp), N0.format(t.despKg) + ' kg PNC, PNC-DM, contramuestras y scrap')}</div>` : '<p class="aviso">No hay jornadas en esas fechas.</p>'}</div>
+      ${list.length ? `<div class="panel"><h2>Real y teórico por jornada</h2><p class="aviso" style="margin-top:0"><span style="color:#3d7a27">● Real</span> · <span style="color:#b5500e">● Teórico</span> · kg de queso cada 100 L</p><div id="rGraf"></div></div>
+      <p class="aviso">El coeficiente de desperdicio = (PNC + PNC-DM + contramuestras + scrap) / (queso total + scrap).</p>` : ''}`;
+    rF.onchange = () => { R.from = rF.value; vResumen(c); }; rT.onchange = () => { R.to = rT.value; vResumen(c); };
+    c.querySelector('[data-r]').parentElement.onclick = e => { const k = e.target.dataset.r; if (!k) return; const last = ds[ds.length - 1], add = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+      if (k === '30') { R.from = add(last, -29); R.to = last; } else if (k === 'mes') { R.from = last.slice(0, 8) + '01'; R.to = last; } else if (k === 'anio') { R.from = last.slice(0, 4) + '-01-01'; R.to = last; } else { R.from = R.to = ''; } vResumen(c); };
+    if (list.length) grafico(list);
+  }
+  function grafico(list) {
+    const el = document.getElementById('rGraf'), pts = list.filter(j => j.real != null && j.teo != null).slice().sort((a, b) => a.fecha < b.fecha ? -1 : 1);
+    if (pts.length < 2) { el.innerHTML = '<p class="aviso">Hacen falta al menos 2 jornadas con datos de leche.</p>'; return; }
+    const W = Math.max(320, el.clientWidth || 800), H = 260, L = 46, Rr = 14, T = 14, B = 30, ys = pts.flatMap(j => [j.real * 100, j.teo * 100]);
+    let mn = Math.min(...ys), mx = Math.max(...ys); const pd = (mx - mn) * .12 || .2; mn -= pd; mx += pd;
+    const X = i => L + (W - L - Rr) * (i / (pts.length - 1)), Y = v => T + (H - T - B) * (1 - (v - mn) / (mx - mn));
+    const paso = (() => { const raw = (mx - mn) / 5, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; })();
+    let h = ''; for (let v = Math.ceil(mn / paso) * paso; v <= mx; v += paso) h += `<line x1="${L}" x2="${W - Rr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e6dfcf"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="#6b7068">${N1.format(v)}</text>`;
+    [...new Set([0, Math.round((pts.length - 1) / 2), pts.length - 1])].forEach(i => h += `<text x="${X(i)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}" font-size="11" fill="#6b7068">${fdc(pts[i].fecha)}</text>`);
+    const linea = (k, col) => `<path d="${pts.map((j, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(j[k] * 100).toFixed(1)).join(' ')}" fill="none" stroke="${col}" stroke-width="2"/>` + pts.map((j, i) => `<circle cx="${X(i)}" cy="${Y(j[k] * 100)}" r="${pts.length > 100 ? 1.5 : 2.5}" fill="${col}"><title>${fdate(j.fecha)} · ${esc(j.lote)} · ${k === 'real' ? 'real' : 'teórico'} ${N2.format(j[k] * 100)}</title></circle>`).join('');
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Rendimiento real y teórico por jornada">${h}${linea('teo', '#b5500e')}${linea('real', '#3d7a27')}</svg>`;
+  }
+  function vDiario(c) {
+    const all = R.J, f = R.f, ed = esEditor();
+    if (!all.length) { c.innerHTML = `<div class="panel aviso">Todavía no hay jornadas.</div>`; return; }
+    const list = all.filter(j => (f.off || !j.anulada) && (!f.mes || j.fecha.startsWith(f.mes)) && (!f.prod || j.prodCod === f.prod) && (!f.rev || j.estado === 'Revisar'));
+    const filas = list.map(j => `<tr style="${j.anulada ? 'opacity:.5;text-decoration:line-through' : ''}"><td>${fdate(j.fecha)}</td><td style="font-weight:700">${esc(j.lote)}</td><td>${esc(prodName(j.prodCod))}</td>
+      <td class="num">${fx(j.litros, N0)}${j.dLit != null && Math.abs(j.dLit) > 0.02 ? ` <span title="Suma de tinas en RE-PRO-49: ${fx(j.litros49, N0)} L" style="color:var(--alerta);font-size:11px">≠ RE-PRO-49</span>` : ''}</td><td class="num">${fx(j.kg, N1)}</td><td class="num">${fx(j.humQ, N2)}</td><td class="num">${fx(j.grasa, N2)}</td><td class="num">${fx(j.prot, N2)}</td>
+      <td class="num" style="background:#e5f0de">${fx(j.real != null ? j.real * 100 : null, N2)}</td><td class="num" style="background:#fbe7d8">${fx(j.teo != null ? j.teo * 100 : null, N2)}</td><td class="num" style="background:#ebe3f4">${sg(j.dif != null ? j.dif * 100 : null, N2)}</td><td class="num">${pct(j.efic)}</td><td>${pill(j)}</td>
+      ${ed ? `<td><button class="btn sec chico" data-k="${esc(j.key)}" data-a="${j.anulada ? 0 : 1}">${j.anulada ? 'Restaurar' : 'Anular'}</button></td>` : ''}</tr>`).join('');
+    c.innerHTML = `<div class="panel"><div class="herr">
+      <label style="margin:0">Mes<select id="dM"><option value="">Todos</option>${meses(all).map(m => `<option value="${m}" ${f.mes === m ? 'selected' : ''}>${mlabel(m)}</option>`).join('')}</select></label>
+      <label style="margin:0">Producto<select id="dP"><option value="">Todos</option>${[...new Set(all.map(j => j.prodCod))].sort().map(x => `<option value="${x}" ${f.prod === x ? 'selected' : ''}>${esc(prodName(x))}</option>`).join('')}</select></label>
+      <label style="margin:0;display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="dR" ${f.rev ? 'checked' : ''} style="width:auto;flex:0;min-width:0"> Solo a revisar</label>
+      <label style="margin:0;display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="dO" ${f.off ? 'checked' : ''} style="width:auto;flex:0;min-width:0"> Ver anuladas</label></div>
+      <div style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Lote</th><th>Producto</th><th class="num">Litros</th><th class="num">Queso (kg)</th><th class="num">Humedad queso</th><th class="num">Grasa tina</th><th class="num">Prot. tina</th><th class="num" style="color:#3d7a27">Rend. real</th><th class="num" style="color:#b5500e">Rend. teórico</th><th class="num" style="color:#6b2f9c">Diferencia</th><th class="num">Eficiencia</th><th>Estado</th>${ed ? '<th></th>' : ''}</tr></thead>
+      <tbody id="dB">${filas || '<tr><td colspan="14" class="aviso">Ninguna jornada coincide con el filtro.</td></tr>'}</tbody></table></div>
+      <p class="aviso">${list.length} jornadas. Real y teórico en kg de queso cada 100 L. El teórico usa humedad fija de ${dec(R.cfg.humDef)} %; la humedad del queso (FoodScan) es solo informativa.</p></div>`;
+    dM.onchange = () => { f.mes = dM.value; vDiario(c); }; dP.onchange = () => { f.prod = dP.value; vDiario(c); }; dR.onchange = () => { f.rev = dR.checked; vDiario(c); }; dO.onchange = () => { f.off = dO.checked; vDiario(c); };
+    if (ed) dB.onclick = async e => { const k = e.target.dataset.k; if (!k) return; const an = e.target.dataset.a === '1';
+      if (an && !confirm('¿Anular esta jornada? Deja de entrar en los cálculos y se puede restaurar.')) return;
+      e.target.disabled = true; try { await api('rendAnular', { key: k, anulada: an }); R.datos.prod[k].anulada = an; armar(); vDiario(c); } catch (x) { alert(x.message); e.target.disabled = false; } };
+  }
+  function vMesProd(c) {
+    const act = R.J.filter(j => !j.anulada), years = [...new Set(act.map(j => j.fecha.slice(0, 4)))].sort().reverse();
+    if (!years.length) { c.innerHTML = '<div class="panel aviso">Todavía no hay datos para resumir.</div>'; return; }
+    if (!years.includes(R.year)) R.year = years[0];
+    const list = act.filter(j => j.fecha.startsWith(R.year)), ok = list.filter(j => j.estado !== 'Revisar'), sp = R.cfg.spec;
+    const fila = (l, ls, cls, ex) => { const a = agg(ls); return `<tr class="${cls || ''}"><td>${esc(l)}</td><td class="num">${a.n}</td><td class="num">${N0.format(a.litros)}</td><td class="num">${N1.format(a.kg)}</td><td class="num" style="background:#e5f0de">${fx(a.real != null ? a.real * 100 : null, N2)}</td><td class="num" style="background:#fbe7d8">${fx(a.teo != null ? a.teo * 100 : null, N2)}</td><td class="num" style="background:#ebe3f4">${sg(a.dif != null ? a.dif * 100 : null, N2)}</td><td class="num">${pct(a.efic)}</td><td class="num">${a.rev}</td><td class="num">${fx(mean(ls.map(j => j.humQ)), N2)}</td><td class="num">${fx(mean(ls.map(j => j.gesQ)), N2)}</td>${ex ? `<td class="num">${ls.filter(j => j.gesQ != null && j.gesQ < sp.ges[0]).length}</td>` : ''}</tr>`; };
+    const H = (p, ex) => `<thead><tr><th>${p}</th><th class="num">Jornadas</th><th class="num">Litros</th><th class="num">Queso (kg)</th><th class="num">Rend. real</th><th class="num">Rend. teórico</th><th class="num">Diferencia</th><th class="num">Eficiencia</th><th class="num">A revisar</th><th class="num">Humedad queso</th><th class="num">Grasa/ES</th>${ex ? '<th class="num">Grasa/ES bajo mín.</th>' : ''}</tr></thead>`;
+    const ms = [...new Set(list.map(j => j.fecha.slice(5, 7)))].sort(), ps = [...new Set(list.map(j => j.prodCod))].sort();
+    const comp = [['Humedad (%)', 'humQ', sp.hum], ['Grasa / extracto seco (%)', 'gesQ', sp.ges], ['Cloruro de sodio (%)', 'salQ', sp.sal]].map(([l, k, [a, b]]) => { const v = list.map(j => j[k]).filter(x => x != null), n = v.length, f = q => n ? pct(v.filter(q).length / n) : '–';
+      return `<tr><td>${l}</td><td class="num">${N1.format(a)}</td><td class="num">${N1.format(b)}</td><td class="num">${fx(mean(v), N2)}</td><td class="num">${f(x => x >= a && x <= b)}</td><td class="num">${f(x => x < a)}</td><td class="num">${f(x => x > b)}</td><td class="num">${n}</td></tr>`; }).join('');
+    c.innerHTML = `<div class="panel"><div class="herr"><label style="margin:0">Año<select id="yS">${years.map(y => `<option ${y === R.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label></div>
+      <h2>Por mes</h2><div style="overflow-x:auto"><table>${H('Mes')}<tbody>${ms.map(m => fila(MES[+m - 1], list.filter(j => j.fecha.slice(5, 7) === m))).join('')}${fila('Total ' + R.year, list, 'tot')}${fila('Sin jornadas a revisar', ok, 'tot')}</tbody></table></div>
+      <p class="aviso">Real, teórico y diferencia usan solo las jornadas con datos de leche. Umbral para «a revisar»: ${pct(R.cfg.umbral)} de eficiencia.</p></div>
+      <div class="panel"><h2>Por producto</h2><div style="overflow-x:auto"><table>${H('Producto', 1)}<tbody>${ps.map(p => fila(prodName(p), list.filter(j => j.prodCod === p), '', 1)).join('')}</tbody></table></div></div>
+      <div class="panel"><h2>Composición del queso vs especificación</h2><div style="overflow-x:auto"><table><thead><tr><th>Parámetro</th><th class="num">Mín.</th><th class="num">Máx.</th><th class="num">Promedio</th><th class="num">Dentro</th><th class="num">Bajo el mín.</th><th class="num">Sobre el máx.</th><th class="num">Lotes</th></tr></thead><tbody>${comp}</tbody></table></div></div>`;
+    yS.onchange = () => { R.year = yS.value; vMesProd(c); };
+  }
+  function vFoodscan(c) {
+    const all = R.J.filter(j => !j.anulada && j.humQ != null), sp = R.cfg.spec, f = R.f;
+    if (!all.length) { c.innerHTML = '<div class="panel aviso">Todavía no hay análisis de FoodScan.</div>'; return; }
+    const io = (v, [a, b]) => v != null && (v < a || v > b), fuera = j => io(j.humQ, sp.hum) || io(j.gesQ, sp.ges) || io(j.salQ, sp.sal);
+    const list = all.filter(j => (!f.fsmes || j.fecha.startsWith(f.fsmes)) && (!f.fsout || fuera(j)));
+    c.innerHTML = `<div class="panel"><div class="herr"><label style="margin:0">Mes<select id="fM"><option value="">Todos</option>${meses(all).map(m => `<option value="${m}" ${f.fsmes === m ? 'selected' : ''}>${mlabel(m)}</option>`).join('')}</select></label>
+      <label style="margin:0;display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="fO" ${f.fsout ? 'checked' : ''} style="width:auto;flex:0;min-width:0"> Solo fuera de especificación</label></div>
+      <div style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Lote</th><th>Producto</th><th class="num">Muestras</th><th class="num">Humedad</th><th class="num">Grasa</th><th class="num">Proteína</th><th class="num">Sal</th><th class="num">Grasa/ES</th><th>Fuente</th></tr></thead><tbody>
+      ${list.map(j => `<tr><td>${fdate(j.fecha)}</td><td style="font-weight:700">${esc(j.lote)}</td><td>${esc(prodName(j.prodCod))}</td><td class="num">${j.nMu || '–'}</td><td class="num" ${io(j.humQ, sp.hum) ? ROJO : ''}>${fx(j.humQ, N2)}</td><td class="num">${fx(j.grasaQ, N2)}</td><td class="num">${fx(j.protQ, N2)}</td><td class="num" ${io(j.salQ, sp.sal) ? ROJO : ''}>${fx(j.salQ, N2)}</td><td class="num" ${io(j.gesQ, sp.ges) ? ROJO : ''}>${fx(j.gesQ, N2)}</td><td>${esc(j.humFuente)}</td></tr>`).join('') || '<tr><td colspan="10" class="aviso">Ningún lote coincide.</td></tr>'}</tbody></table></div>
+      <p class="aviso">En rojo, fuera de especificación (humedad ${sp.hum.join('–')} %, grasa/ES ${sp.ges.join('–')} %, sal ${sp.sal.join('–')} %).</p></div>`;
+    fM.onchange = () => { f.fsmes = fM.value; vFoodscan(c); }; fO.onchange = () => { f.fsout = fO.checked; vFoodscan(c); };
+  }
+  function vParams(c) {
+    const p = R.cfg, ro = esEditor() ? '' : 'disabled';
+    const fld = (id, l, v, h) => `<div><label>${l}</label><input id="p_${id}" inputmode="decimal" value="${esc(dec(v))}" ${ro}><p class="aviso" style="margin:2px 0 0">${h}</p></div>`;
+    c.innerHTML = `<div class="panel"><h2>Ecuación de Van Slyke</h2><p class="aviso" style="margin-top:0">Teórico = [(Kp × proteína + Kg × grasa) − constante] × factor × densidad / (1 − humedad/100) / 100, con grasa y proteína de tina (RE-PRO-49) y humedad fija.</p>
+      <div class="fila3">${fld('Kg', 'Retención de grasa (Kg)', p.Kg, '0,82: retención real de MHSA.')}${fld('Kp', 'Factor de proteína (Kp)', p.Kp, '0,75: a confirmar.')}${fld('k0', 'Constante de descuento', p.k0, 'El «− 0,1».')}${fld('f', 'Factor de otros sólidos', p.f, '1,09.')}${fld('dens', 'Densidad (kg/L)', p.dens, '')}${fld('humDef', 'Humedad para el teórico (%)', p.humDef, 'Fija para todas las jornadas.')}${fld('umbral', 'Umbral «a revisar»', p.umbral, 'Eficiencia mínima.')}</div></div>
+      <div class="panel"><h2>Validación de muestras FoodScan</h2><div class="fila3">${fld('humMin', 'Humedad mínima válida (%)', p.humMin, '')}${fld('humMax', 'Humedad máxima válida (%)', p.humMax, '')}${fld('salMin', 'Sal mínima válida (%)', p.salMin, '')}${fld('salMax', 'Sal máxima válida (%)', p.salMax, '')}</div></div>
+      <div class="panel"><h2>Productos</h2><label>Código y nombre, uno por línea</label><textarea id="p_prod" rows="7" ${ro}>${esc(Object.entries(p.productos).map(([k, v]) => k + ' ' + v).join('\n'))}</textarea>
+      ${esEditor() ? '<div class="acciones" style="justify-content:flex-start"><button class="btn" id="pG">Guardar parámetros</button><span class="aviso" id="pM"></span></div>' : '<p class="aviso">Solo RP puede cambiar los parámetros.</p>'}</div>`;
+    if (!esEditor()) return;
+    pG.onclick = async () => { const n = {}; for (const k of ['Kg', 'Kp', 'k0', 'f', 'dens', 'humDef', 'umbral', 'humMin', 'humMax', 'salMin', 'salMax']) { n[k] = toNum(document.getElementById('p_' + k).value); if (n[k] == null) { pM.textContent = 'Hay un parámetro vacío o inválido.'; return; } }
+      if (n.dens <= 0.9 || n.dens > 1.2 || n.humMax <= n.humMin || n.humDef <= 0 || n.humDef >= 100) { pM.textContent = 'Algo está fuera de rango.'; return; }
+      const productos = {}; p_prod.value.split('\n').forEach(l => { const m = /^\s*(\d{3})\s+(.+?)\s*$/.exec(l); if (m) productos[m[1]] = m[2]; });
+      pG.disabled = true; try { await api('rendParams', { cfg: { ...n, productos, spec: R.cfg.spec } }); R.cfg = { ...R.cfg, ...n, productos }; armar(); pM.textContent = 'Guardado. Los cálculos se actualizaron.'; } catch (x) { pM.textContent = x.message; } pG.disabled = false; };
+  }
+  function vNotas(c) {
+    c.innerHTML = `<div class="panel"><h2>Cómo se calcula</h2><ul>
+      <li><b>Rendimiento real</b> = (producto terminado + PNC + PNC-DM + contramuestras) / litros procesados. El scrap no está incluido. En kg de queso cada 100 L.</li>
+      <li><b>Rendimiento teórico</b> (Van Slyke) = [(Kp × proteína + Kg × grasa) − 0,1] × 1,09 × densidad / (1 − humedad/100), con grasa y proteína de la leche de tina (RE-PRO-49, ponderadas por litros) y humedad fija de ${dec(R.cfg.humDef)} %.</li>
+      <li><b>Diferencia</b> = real − teórico. <b>Eficiencia</b> = real / teórico; por debajo del umbral la jornada queda «Revisar».</li>
+      <li><b>Coeficiente de desperdicio</b> = (PNC + PNC-DM + contramuestras + scrap) / (total + scrap).</li>
+      <li><b>Humedad del queso</b>: promedio de las muestras válidas de FoodScan del lote. Es un dato de calidad, no entra en el teórico. <b>Grasa/ES</b> = grasa / (100 − humedad) × 100.</li></ul>
+      <h2>Fuentes</h2><ul><li>Producción: RE-PRO-52. Leche de tina: RE-PRO-49. Composición del queso: RE-CAL-19 (FoodScan).</li>
+      <li>Lote: letra = mes (A a L), 2 dígitos día, 2 año, 3 código de producto y «01A». Ej.: A052612501A = 05/01/2026, producto 125.</li>
+      <li>Especificación de RE-CAL-19: humedad 46–49,5 %, grasa/ES 41–44 %, sal 1–1,5 %.</li></ul>
+      <h2>Para tener en cuenta</h2><ul><li>Kg = 0,82 reemplaza al 0,93 de la calculadora del RE-PRO-52. Kp = 0,75 está a confirmar.</li>
+      <li>0,1 punto de humedad equivale a unos 0,022 kg cada 100 L.</li><li>«≠ RE-PRO-49» avisa que los litros del RE-PRO-52 y la suma de tinas del RE-PRO-49 difieren más de 2 %.</li></ul></div>`;
+  }
+
+  /* ----- Cargar (solo RP): Excel de los registros o texto copiado ----- */
+  const nrm = s => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+  const LOTE_RE = /^[A-L]\d{9}[A-Z]$/;
+  const hdr = (aoa, t) => { for (let i = 0; i < Math.min(aoa.length, 40); i++) if (t((aoa[i] || []).map(nrm))) return i; return -1; };
+  const colOf = (h, re, no) => h.findIndex(c => c && re.test(c) && !(no && no.test(c)));
+  function pProd(aoa) {
+    const cols = { fecha: 0, lote: 1, litros: 3, pt: 4, pnc: 5, pncdm: 6, cm: 7, scrap: 8, obs: 12 }, hi = hdr(aoa, r => r.some(c => /lote/.test(c)) && r.some(c => /pnc/.test(c)));
+    if (hi >= 0) { const h = aoa[hi].map(nrm), set = (k, i) => { if (i >= 0) cols[k] = i; };
+      set('fecha', colOf(h, /^fecha/, /vencim/)); set('lote', colOf(h, /lote/)); set('litros', colOf(h, /procesad|^litros/)); set('pt', colOf(h, /producto terminado/));
+      set('pncdm', colOf(h, /pnc.?dm/)); set('pnc', colOf(h, /^pnc/, /dm/)); set('cm', colOf(h, /contramuestra/)); set('scrap', colOf(h, /scrap/)); set('obs', colOf(h, /observaci/)); }
+    const out = []; for (const r of aoa.slice(hi + 1)) { if (!r) continue; const fecha = cellDate(r[cols.fecha]), lote = String(r[cols.lote] ?? '').toUpperCase().replace(/\s/g, '');
+      if (!fecha || !LOTE_RE.test(lote)) continue; const ob = r[cols.obs];
+      out.push({ id: uid(), fecha, lote, litros: toNum(r[cols.litros], true), pt: toNum(r[cols.pt]), pnc: toNum(r[cols.pnc]), pncdm: toNum(r[cols.pncdm]), cm: toNum(r[cols.cm]), scrap: toNum(r[cols.scrap]), obs: typeof ob === 'string' && /[A-Za-z]{2,}/.test(ob) ? ob.trim() : '' }); }
+    return out;
+  }
+  function pLeche(aoa) {
+    let c0 = -1, best = 0; for (let c = 0; c < 5; c++) { const n = aoa.filter(r => r && cellDate(r[c])).length; if (n > best) { best = n; c0 = c; } } if (c0 < 0) return [];
+    const out = []; let last = null;
+    for (const r of aoa) { if (!r) continue; const d = cellDate(r[c0]), litros = toNum(r[c0 + 2], true); if (!(litros > 0)) continue;
+      const fecha = d || (r[c0] == null || r[c0] === '' ? last : null); if (!fecha) continue; last = fecha;
+      const mg = toNum(r[c0 + 5]), prot = toNum(r[c0 + 6]); if (mg == null && prot == null) continue;
+      out.push({ id: uid(), fecha, orden: toNum(r[c0 + 1]), litros, smg: toNum(r[c0 + 3]), sprot: toNum(r[c0 + 4]), mg, prot, nota: r.slice(c0 + 1).filter(x => typeof x === 'string' && /[A-Za-z]{2,}/.test(x)).join(' ').trim() }); }
+    return out;
+  }
+  function pFs(aoa) {
+    const cols = { hum: 1, gra: 2, pro: 3, sal: 4 }, hi = hdr(aoa, r => r.some(c => /humedad|moisture/.test(c))); let c0 = -1;
+    if (hi >= 0) { const h = aoa[hi].map(nrm), f = (re, no) => colOf(h, re, no); c0 = f(/muestra|sample/); cols.hum = f(/humedad|moisture/); cols.gra = f(/grasa|fat/, /extracto|seco|\bes\b/); cols.pro = f(/prote/); cols.sal = f(/\bsal\b|cloruro|salt|nacl/); cols.abs = true; }
+    if (c0 < 0) for (let c = 0; c < 4 && c0 < 0; c++) if (aoa.some(r => r && typeof r[c] === 'string' && /^[A-L]\d{9}[A-Z]/i.test(r[c].trim()))) c0 = c;
+    if (c0 < 0) return [];
+    const at = (r, k) => { const i = cols.abs ? cols[k] : c0 + cols[k]; return i >= 0 ? r[i] : null; }, out = [];
+    for (const r of aoa) { if (!r || typeof r[c0] !== 'string' || !/^[A-L]\d{9}[A-Z]/i.test(r[c0].trim())) continue; const hum = toNum(at(r, 'hum')); if (hum == null) continue;
+      out.push({ id: uid(), muestra: r[c0].trim().toUpperCase(), fecha: '', humedad: hum, grasa: toNum(at(r, 'gra')), proteina: toNum(at(r, 'pro')), sal: toNum(at(r, 'sal')) }); }
+    return out;
+  }
+  function pProdTSV(txt) { const out = [];
+    for (const line of txt.split(/\r?\n/)) { const c = line.split('\t').map(x => x.trim()); if (c.length < 9) continue; const fecha = parseDate(c[0]), lote = (c[1] || '').toUpperCase().replace(/\s/g, '');
+      if (!fecha || !LOTE_RE.test(lote)) continue; out.push({ id: uid(), fecha, lote, litros: toNum(c[3], true), pt: toNum(c[4]), pnc: toNum(c[5]), pncdm: toNum(c[6]), cm: toNum(c[7]), scrap: toNum(c[8]), obs: c[12] && !/^[\d.,%\s-]*$/.test(c[12]) ? c[12] : '' }); }
+    return out; }
+  const K = {
+    prod: { code: 'RE-PRO-52', title: 'Producción', parse: pProd, cols: [['fecha', 'Fecha', 'date'], ['lote', 'Lote', 'text'], ['litros', 'Litros', 'int'], ['pt', 'Prod. terminado (kg)', 'num'], ['pnc', 'PNC (kg)', 'num'], ['pncdm', 'PNC-DM (kg)', 'num'], ['cm', 'Contramuestras (kg)', 'num'], ['scrap', 'Scrap (kg)', 'num'], ['obs', 'Observaciones', 'text']] },
+    leche: { code: 'RE-PRO-49', title: 'Leche de tina', parse: pLeche, cols: [['fecha', 'Fecha', 'date'], ['orden', 'Orden', 'int'], ['litros', 'Litros', 'int'], ['smg', 'Silo MG', 'num'], ['sprot', 'Silo prot.', 'num'], ['mg', 'Tina grasa', 'num'], ['prot', 'Tina prot.', 'num'], ['nota', 'Nota', 'text']] },
+    fs: { code: 'RE-CAL-19', title: 'FoodScan (composición del queso)', parse: pFs, cols: [['muestra', 'Muestra (lote + nº)', 'text'], ['humedad', 'Humedad', 'num'], ['grasa', 'Grasa', 'num'], ['proteina', 'Proteína', 'num'], ['sal', 'Sal', 'num']] }
+  };
+  const C = { prod: { rows: [], msg: '', nuevo: true }, leche: { rows: [], msg: '', nuevo: true }, fs: { rows: [], msg: '', nuevo: true } };
+  function problemas(k, r) {
+    const o = {}, c = R.cfg, set = (x, m) => { if (!o[x]) o[x] = m; };
+    if (k === 'prod') { if (!r.fecha) set('fecha', 'Falta la fecha'); if (!r.lote) set('lote', 'Falta el lote'); else { const p = parseLote(r.lote); if (!p) set('lote', 'Formato de lote raro'); }
+      if (!(r.litros > 0)) set('litros', 'Faltan los litros'); if (r.pt == null) set('pt', 'Falta el producto terminado'); }
+    else if (k === 'leche') { if (!r.fecha) set('fecha', 'Falta la fecha'); if (!(r.litros > 0)) set('litros', 'Faltan los litros'); if (r.mg == null || r.mg < 1 || r.mg > 6) set('mg', 'Grasa fuera de rango'); if (r.prot == null || r.prot < 2 || r.prot > 6) set('prot', 'Proteína fuera de rango'); }
+    else { if (!r.muestra) set('muestra', 'Falta la muestra'); if (r.humedad == null) set('humedad', 'Falta la humedad'); }
+    return o;
+  }
+  function soloNuevo(k, rows) {
+    if (k === 'prod') { const hay = new Set(Object.values(R.datos.prod).map(r => r.fecha + '_' + r.lote)); return rows.filter(r => !hay.has(r.fecha + '_' + r.lote)); }
+    if (k === 'leche') return rows.filter(r => !R.datos.leche[r.fecha]);
+    return rows.filter(r => { const l = r.muestra.split(/\s+/)[0], d = R.datos.fs[l]; return !(d && Object.values(d.muestras || {}).some(m => m.muestra === r.muestra)); });
+  }
+  function tarjeta(k) {
+    const x = K[k], c = C[k], err = c.rows.filter(r => Object.keys(problemas(k, r)).length).length;
+    return `<div class="panel" data-k="${k}"><h2><span class="chip coop">${x.code}</span> ${x.title}</h2>
+      <div class="herr"><label class="btn sec chico" style="margin:0;color:var(--verde)">Elegir Excel<input type="file" data-f="${k}" accept=".xlsx,.xlsm,.xls,.csv" hidden></label>
+        <label style="margin:0;display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" data-n="${k}" ${c.nuevo ? 'checked' : ''} style="width:auto;flex:0;min-width:0"> Traer solo lo nuevo</label>
+        ${k === 'prod' ? '<button class="btn sec chico" data-t="prod">Pegar filas copiadas del Excel</button>' : ''}<button class="btn sec chico" data-add="${k}">+ Agregar fila</button></div>
+      ${c.txt ? `<textarea data-tx="${k}" rows="5" placeholder="Seleccioná las filas en Excel, copiá y pegá acá"></textarea><div class="acciones" style="justify-content:flex-start"><button class="btn chico" data-lt="${k}">Interpretar</button></div>` : ''}
+      ${c.msg ? `<p class="aviso">${esc(c.msg)}</p>` : ''}
+      ${c.rows.length ? `<div style="overflow-x:auto"><table><thead><tr>${x.cols.map(q => `<th>${q[1]}</th>`).join('')}<th></th></tr></thead><tbody>
+        ${c.rows.map((r, i) => { const pr = problemas(k, r); return `<tr>${x.cols.map(([key, , t]) => `<td style="${pr[key] ? 'background:#fff3a6' : ''}" title="${esc(pr[key] || '')}"><input data-k="${k}" data-i="${i}" data-c="${key}" ${t === 'date' ? 'type="date"' : ''} value="${esc(t === 'text' || t === 'date' ? (r[key] || '') : dec(r[key]))}" style="min-width:${t === 'text' ? 120 : 76}px;padding:4px 6px"></td>`).join('')}<td><button class="btn peligro chico" data-q="${k}" data-i="${i}">×</button></td></tr>`; }).join('')}</tbody></table></div>
+        <div class="acciones" style="justify-content:flex-start"><button class="btn" data-g="${k}" ${err ? 'disabled' : ''}>Guardar ${c.rows.length} filas</button>${err ? `<span class="aviso" style="color:var(--rojo)">${err} filas con datos que faltan (en amarillo)</span>` : ''}<button class="btn sec chico" data-x="${k}">Descartar</button></div>` : ''}</div>`;
+  }
+  function vCargar(c) {
+    c.innerHTML = `<div class="panel"><h2>Traer los datos de la página anterior</h2><p class="aviso" style="margin-top:0">Una sola vez: en Claude abrí <b>Rendimiento operativo</b>, entrá a <b>Jornadas</b> y tocá <b>Exportar para la app</b>. Subí acá el archivo <code>rendimiento_para_app.json</code>.</p>
+      <label class="btn sec chico" style="margin:0;color:var(--verde)">Elegir archivo<input type="file" id="rJson" accept=".json,application/json" hidden></label><p class="aviso" id="rJm"></p></div>
+      ${['prod', 'leche', 'fs'].map(tarjeta).join('')}`;
+    rJson.onchange = async () => { const f = rJson.files[0]; if (!f) return; rJm.textContent = 'Cargando…';
+      try { let L; try { L = JSON.parse(await f.text()); } catch (e) { throw new Error('Ese archivo no es el que baja la página anterior.'); }
+        if (L.tipo !== 'rendimiento-coopagro') throw new Error('Ese archivo no es el de Rendimiento operativo.');
+        const partes = [['prod', L.prod || {}], ['leche', L.leche || {}], ['hist', L.hist || {}], ['fs', Object.fromEntries(Object.entries(L.fs || {}).flatMap(([l, d]) => Object.entries(d.muestras || {}).map(([sid, m]) => [l + '|' + sid, m])))]];
+        const res = [];
+        for (const [tipo, obj] of partes) { const ks = Object.keys(obj); for (let i = 0; i < ks.length; i += 400) { rJm.textContent = `Guardando ${tipo}… ${Math.min(i + 400, ks.length)} de ${ks.length}`; const tr = {}; ks.slice(i, i + 400).forEach(k => tr[k] = obj[k]); await api('rendGuardar', { tipo, filas: tr }); } res.push(`${ks.length} ${{ prod: 'jornadas', leche: 'días de leche', hist: 'lotes históricos', fs: 'muestras FoodScan' }[tipo]}`); }
+        if (L.cfg) await api('rendParams', { cfg: L.cfg });
+        await cargar(true); rJm.textContent = 'Listo: ' + res.join(', ') + (L.cfg ? ' y los parámetros.' : '.');
+      } catch (x) { rJm.textContent = x.message; } rJson.value = ''; };
+    c.onchange = async e => {
+      const t = e.target;
+      if (t.dataset.f) { const k = t.dataset.f, f = t.files[0]; if (!f) return; C[k].msg = 'Leyendo ' + f.name + '…'; vCargar(c);
+        try { const X = await cargarXlsx(), wb = X.read(await f.arrayBuffer(), { type: 'array' }); let rows = [];
+          for (const n of wb.SheetNames) rows = rows.concat(K[k].parse(X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false })));
+          const n0 = rows.length; if (C[k].nuevo) rows = soloNuevo(k, rows);
+          C[k].rows = rows; C[k].msg = n0 ? `${rows.length} filas ${C[k].nuevo ? 'nuevas ' : ''}de ${f.name}${C[k].nuevo && n0 > rows.length ? ` (${n0 - rows.length} ya estaban)` : ''}. Revisalas y guardá.` : `No encontré filas del ${K[k].code} en ese archivo.`;
+        } catch (x) { C[k].msg = 'No se pudo leer el archivo: ' + x.message; } vCargar(c); return; }
+      if (t.dataset.n) { C[t.dataset.n].nuevo = t.checked; return; }
+      if (t.dataset.c) { const k = t.dataset.k, r = C[k].rows[t.dataset.i], col = K[k].cols.find(q => q[0] === t.dataset.c);
+        r[col[0]] = col[2] === 'text' ? (col[0] === 'lote' || col[0] === 'muestra' ? t.value.trim().toUpperCase() : t.value) : col[2] === 'date' ? t.value : toNum(t.value, col[2] === 'int'); vCargar(c); }
+    };
+    c.onclick = async e => {
+      const d = e.target.dataset;
+      if (d.add) { const k = d.add; C[k].rows.push({ id: uid(), ...(k === 'prod' ? { fecha: '', lote: '', obs: '' } : k === 'leche' ? { fecha: hoyIso(), nota: '' } : { muestra: '' }) }); vCargar(c); }
+      if (d.t) { C.prod.txt = !C.prod.txt; vCargar(c); }
+      if (d.lt) { const v = c.querySelector('[data-tx="prod"]').value, rs = pProdTSV(v); C.prod.rows = C.prod.rows.concat(rs); C.prod.txt = false; C.prod.msg = rs.length ? rs.length + ' filas leídas. Revisalas y guardá.' : 'No reconocí filas del RE-PRO-52 en el texto.'; vCargar(c); }
+      if (d.q) { C[d.q].rows.splice(+d.i, 1); vCargar(c); }
+      if (d.x) { C[d.x].rows = []; C[d.x].msg = ''; vCargar(c); }
+      if (d.g) { const k = d.g, rows = C[k].rows, tr = {}; e.target.disabled = true;
+        if (k === 'prod') { const cnt = {}; rows.forEach(r => { const b = r.fecha + '_' + r.lote; cnt[b] = (cnt[b] || 0) + 1; tr[b + '_' + cnt[b]] = { fecha: r.fecha, lote: r.lote, litros: r.litros, pt: r.pt, pnc: r.pnc ?? 0, pncdm: r.pncdm ?? 0, cm: r.cm ?? 0, scrap: r.scrap ?? 0, obs: r.obs || '', anulada: false }; }); }
+        else if (k === 'leche') { const by = {}; rows.forEach(r => (by[r.fecha] ||= []).push(r));
+          Object.keys(by).forEach(f => { const t = by[f].slice().sort((a, b) => (a.orden || 0) - (b.orden || 0)), L = t.reduce((a, x) => a + x.litros, 0);
+            tr[f] = { tinas: t.map(x => ({ orden: x.orden, litros: x.litros, smg: x.smg, sprot: x.sprot, mg: x.mg, prot: x.prot, nota: x.nota || '' })), litros: L, grasa: t.reduce((a, x) => a + x.litros * x.mg, 0) / L, prot: t.reduce((a, x) => a + x.litros * x.prot, 0) / L, fuente: 'RE-PRO-49' }; }); }
+        else rows.forEach(r => { const l = (r.muestra.split(/\s+/)[0] || 'sin_lote').replace(/[^A-Za-z0-9_\-.~:@+]/g, '_'), sid = r.muestra.replace(/[^A-Za-z0-9_\-.~:@+]/g, '_'); tr[l + '|' + sid] = { muestra: r.muestra, fecha: r.fecha || null, humedad: r.humedad, grasa: r.grasa, proteina: r.proteina, sal: r.sal }; });
+        try { const res = await api('rendGuardar', { tipo: k, filas: tr }); C[k].rows = []; C[k].msg = `Guardado: ${res.total} (${res.nuevas} nuevas). Ya están en Diario y Resumen.`; await cargar(true); }
+        catch (x) { C[k].msg = 'No se guardó: ' + x.message; } vCargar(c); }
+    };
+  }
+
+  async function vista(el) {
+    const tabs = [['resumen', 'Resumen'], ['diario', 'Diario'], ['mes', 'Por mes y producto'], ['foodscan', 'FoodScan']].concat(esEditor() ? [['cargar', 'Cargar']] : [], [['parametros', 'Parámetros'], ['notas', 'Notas']]);
+    if (!tabs.some(t => t[0] === R.tab)) R.tab = 'resumen';
+    const c = subTabs(el, tabs, R.tab, t => { R.tab = t; vista(el); });
+    if (!R.datos) { c.innerHTML = '<div class="cargando">Cargando rendimiento…</div>'; try { await cargar(); } catch (x) { c.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; return; } }
+    ({ resumen: vResumen, diario: vDiario, mes: vMesProd, foodscan: vFoodscan, cargar: vCargar, parametros: vParams, notas: vNotas })[R.tab](c);
+  }
+  // Para Silos: un renglón por jornada con la composición del silo (RE-PRO-49) y de la tina
+  function filasSilos() {
+    return R.J.filter(j => !j.anulada && j.litros > 0 && j.kg > 0).map(j => {
+      const d = R.datos.leche[j.fecha], t = (d && d.tinas || []).filter(x => x.litros > 0), w = k => { const q = t.filter(x => x[k] != null); const L = q.reduce((a, x) => a + x.litros, 0); return L ? q.reduce((a, x) => a + x[k] * x.litros, 0) / L : null; };
+      return { fecha: j.fecha, lote: j.lote, cod: j.prodCod, litros: j.litros, kg: j.kg, smg: w('smg'), sprot: w('sprot'), tmg: j.grasa, tprot: j.prot, obs: j.obs || '' };
+    }).filter(r => r.sprot != null || r.tprot != null);
+  }
+  return { vista, cargar, filasSilos, get datos() { return R.datos; }, set datos(v) { R.datos = v; } };
 })();
 
 /* ---------- Inicio ---------- */
