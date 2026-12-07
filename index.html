@@ -72,6 +72,11 @@ table.tinas td.x button{border:0;background:none;color:var(--rojo);font-size:15p
 .cam{display:grid;grid-template-columns:80px 1fr 1fr 36px;gap:8px;align-items:center;margin-top:6px}
 .fila3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 @media (max-width:720px){.fila3{grid-template-columns:1fr}}
+:root{--k1:#2a78d6;--k2:#eb6834;--k3:#1baf7a;--k4:#eda100;--k5:#e87ba4;--k6:#008300;--k7:#4a3aa7;--k8:#e34948}
+.chipq{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--linea);border-radius:999px;padding:3px 4px 3px 10px;font-size:13px;background:#fff}
+.chipq i,.punto{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px}
+.chipq span{color:var(--gris)}.chipq button{border:0;background:none;color:var(--gris);font-size:15px;padding:2px 8px}
+.tooltip{position:absolute;pointer-events:none;background:var(--tinta);color:#fff;border-radius:6px;padding:5px 8px;font-size:12px;line-height:1.35;white-space:nowrap;z-index:2}
 tr.sel td{background:var(--verdeclaro)}
 tr.tot td{font-weight:800;border-top:2px solid var(--linea)}
 td.falta{color:var(--gris);font-style:italic}
@@ -250,13 +255,13 @@ document.getElementById('formLogin').addEventListener('submit', async e => {
 
 function salir() {
   localStorage.removeItem('stk_token'); S.token = null; S.inicio = false; S.tab = 'resumen'; S.sec = 'stock';
-  if (window.P) { P.tinas = null; P.F.mes = null; } if (window.MP) MP.dias = null;
+  if (window.P) { P.tinas = null; P.F.mes = null; } if (window.MP) MP.dias = null; if (window.CAL) { CAL.datos = null; SIL.datos = null; }
   document.getElementById('app').classList.add('oculto');
   document.getElementById('login').classList.remove('oculto');
 }
 document.getElementById('btnSalir').onclick = salir;
 document.getElementById('btnActualizar').onclick = async () => {
-  if (window.P) P.tinas = null; if (window.MP) MP.dias = null;
+  if (window.P) P.tinas = null; if (window.MP) MP.dias = null; if (window.CAL) { CAL.datos = null; SIL.datos = null; }
   await cargar();
 };
 
@@ -314,7 +319,7 @@ document.getElementById('tabs').addEventListener('click', e => {
   pintar();
 });
 
-const TITULOS = { stock: 'Stock producto terminado', prod: 'Registros producción', mp: 'Materia prima · Litros recibidos' };
+const TITULOS = { stock: 'Stock producto terminado', prod: 'Registros producción', mp: 'Materia prima' };
 function pintar() {
   S.sec = S.sec || 'stock';
   const enStock = S.sec === 'stock';
@@ -890,10 +895,12 @@ const camL = c => (c.ch || 0) + (c.ac || 0);
 const masDias = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
 
 async function vMp(el) {
-  const tabs = [['resumen', 'Resumen']].concat(esEditor() ? [['cargar', 'Cargar día'], ['importar', 'Importar']] : []);
+  const tabs = [['resumen', 'Litros recibidos']].concat(esEditor() ? [['cargar', 'Cargar día']] : [], [['calidad', 'Calidad de leche'], ['silos', 'Silos']], esEditor() ? [['importar', 'Importar']] : []);
   if (!tabs.some(t => t[0] === MP.tab)) MP.tab = 'resumen';
   const c = subTabs(el, tabs, MP.tab, t => { MP.tab = t; vMp(el); });
-  if (MP.tab === 'importar') return vImportarRecibo(c);
+  if (MP.tab === 'importar') return vImportarMP(c);
+  if (MP.tab === 'calidad') return CAL.vista(c);
+  if (MP.tab === 'silos') return SIL.vista(c);
   if (!MP.dias) {
     c.innerHTML = '<div class="cargando">Cargando días…</div>';
     try { MP.dias = (await api('recibo')).recibo; } catch (x) { c.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; return; }
@@ -980,37 +987,281 @@ function vMpCargar(c) {
   };
 }
 
-function vImportarRecibo(c) {
-  c.innerHTML = `<div class="panel"><h2>Traer los litros recibidos de la página anterior</h2>
-    <p class="aviso">1. Abrí la página <b>Materia prima</b> en Claude, entrá a <b>Litros recibidos</b>, solapa <b>Resumen</b>, tocá <b>Todo</b> y después <b>Descargar Excel</b>.<br>
-    2. Subí acá ese archivo (<code>Litros_recibidos.xlsx</code>). Los días que ya estén cargados no se pisan.</p>
-    <input type="file" id="iArch" accept=".xlsx"><div class="acciones" style="justify-content:flex-start"><button class="btn" id="iBtn">Importar</button></div>
-    <p class="aviso" id="iMsg"></p></div>`;
+/* Importar: reconoce cada Excel por sus hojas y columnas */
+function vImportarMP(c) {
+  c.innerHTML = `<div class="panel"><h2>Importar a Materia prima</h2>
+    <p class="aviso">Podés subir varios archivos juntos. Lo que ya está cargado no se duplica.</p>
+    <ul class="aviso" style="margin:0 0 10px;padding-left:18px">
+      <li><b>Todo lo de la página vieja de una vez:</b> en Claude, página <i>Materia prima</i> › Calidad de leche › Planilla acumulada › <b>Descargar Excel</b> (<code>Planilla_BacSomatic_MilkoScan.xlsx</code>). Trae calidad, litros recibidos y silos.</li>
+      <li><b>Análisis nuevos:</b> los Excel de los equipos, <b>RE-CAL-05</b> (BacSomatic) y <b>RE-CAL-18</b> (MilkoScan).</li>
+      <li>También sirve <code>Litros_recibidos.xlsx</code> y <code>Rendimiento_por_marca_silos.xlsx</code>.</li></ul>
+    <input type="file" id="iArch" accept=".xlsx" multiple><div class="acciones" style="justify-content:flex-start"><button class="btn" id="iBtn">Importar</button></div>
+    <div class="aviso" id="iMsg"></div></div>`;
   iBtn.onclick = async () => {
-    const f = iArch.files[0]; if (!f) { iMsg.textContent = 'Elegí el archivo.'; return; }
-    iBtn.disabled = true; iMsg.textContent = 'Leyendo el Excel…';
-    try {
-      const X = await cargarXlsx(), wb = X.read(await f.arrayBuffer(), { type: 'array' });
-      const hoja = n => wb.Sheets[n] ? X.utils.sheet_to_json(wb.Sheets[n], { defval: null }) : null;
-      const dias = hoja('Litros recibidos'), cams = hoja('Por camión') || [];
-      if (!dias) throw new Error('No encuentro la hoja «Litros recibidos»: subí el Excel que se descarga de Litros recibidos.');
-      const num = v => v == null || v === '' ? null : typeof v === 'number' ? v : entero(v);
-      const fIso = v => typeof v === 'number' ? (d => d.y + '-' + pad2(d.m) + '-' + pad2(d.d))(X.SSF.parse_date_code(v)) : dmyIso(v);
-      const porDia = {};
-      cams.forEach(x => { const k = fIso(x['Fecha']); if (!k) return; (porDia[k] ||= []).push({ n: x['Camión'], ch: num(x['Chasis (L)']), ac: num(x['Acoplado (L)']) }); });
-      const filas = dias.map(x => {
-        const fecha = fIso(x['Fecha']); if (!fecha) return null;
-        const cam = (porDia[fecha] || []).sort((a, b) => a.n - b.n).map(({ ch, ac }) => ({ ch, ac }));
-        return { fecha, cam, lts: num(x['Litros recibidos']), s1: num(x['Stock Silo 1 (L)']), s2: num(x['Stock Silo 2 (L)']), obs: x['Observaciones'] || '' };
-      }).filter(Boolean);
-      if (!filas.length) throw new Error('El archivo no tiene días.');
-      const d = await api('importarRecibo', { filas });
-      MP.dias = null;
-      iMsg.textContent = `Listo: ${d.agregadas} días nuevos${d.repetidas ? `, ${d.repetidas} ya estaban cargados` : ''}. Están en la solapa Resumen.`;
-    } catch (x) { iMsg.textContent = x.message; }
-    iBtn.disabled = false;
+    const fs = [...iArch.files]; if (!fs.length) { iMsg.textContent = 'Elegí uno o más archivos.'; return; }
+    iBtn.disabled = true; const out = [];
+    const linea = t => { out.push(t); iMsg.innerHTML = out.map(x => `<div>${esc(x)}</div>`).join(''); };
+    for (const f of fs) {
+      try { linea(f.name + ': ' + await importarArchivoMP(f, t => { iMsg.innerHTML = out.map(x => `<div>${esc(x)}</div>`).join('') + `<div>${esc(f.name + ': ' + t)}</div>`; })); }
+      catch (x) { linea(f.name + ': ' + x.message); }
+    }
+    MP.dias = null; CAL.datos = null; SIL.datos = null; iBtn.disabled = false;
   };
 }
+async function importarArchivoMP(f, prog) {
+  const X = await cargarXlsx(), wb = X.read(await f.arrayBuffer(), { type: 'array' }), res = [];
+  const filasDe = n => X.utils.sheet_to_json(wb.Sheets[n], { defval: null });
+  const num = v => v == null || v === '' ? null : typeof v === 'number' ? v : numAr(v);
+  const fIso = v => typeof v === 'number' ? (d => d.y + '-' + pad2(d.m) + '-' + pad2(d.d))(X.SSF.parse_date_code(v)) : (dmyIso(v) || (/^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : ''));
+  // Litros recibidos
+  if (wb.Sheets['Litros recibidos']) {
+    const porDia = {};
+    (wb.Sheets['Por camión'] ? filasDe('Por camión') : []).forEach(x => { const k = fIso(x['Fecha']); if (k) (porDia[k] ||= []).push({ n: x['Camión'], ch: num(x['Chasis (L)']), ac: num(x['Acoplado (L)']) }); });
+    const filas = filasDe('Litros recibidos').map(x => { const fecha = fIso(x['Fecha']); if (!fecha) return null;
+      return { fecha, cam: (porDia[fecha] || []).sort((a, b) => a.n - b.n).map(({ ch, ac }) => ({ ch, ac })), lts: num(x['Litros recibidos']), s1: num(x['Stock Silo 1 (L)']), s2: num(x['Stock Silo 2 (L)']), obs: x['Observaciones'] || '' }; }).filter(Boolean);
+    if (filas.length) { prog('litros recibidos…'); const d = await api('importarRecibo', { filas }); res.push(`litros recibidos: ${d.agregadas} días nuevos`); }
+  }
+  // Silos
+  if (wb.Sheets['Silos']) {
+    const cod = { 'Coopagro': '288', 'La Serenísima': '840', 'CASANTO': '990', 'PIANO': '125', 'Tybo': '488', 'Tybo marca blanca': '773' };
+    const filas = filasDe('Silos').map(x => { const fecha = fIso(x['Fecha']); if (!fecha) return null; const lote = String(x['Lote'] || '');
+      return { fecha, lote, cod: (/^[A-L]\d{4}(\d{3})\d{2}[A-Z]$/.exec(lote) || [])[1] || cod[x['Marca']] || '', litros: num(x['Litros']), kg: num(x['Kg producidos']),
+        smg: num(x['MG silo %']), sprot: num(x['Prot. silo %']), tmg: num(x['MG tina %']), tprot: num(x['Prot. tina %']),
+        exc: x['Incidente'] == null ? null : String(x['Incidente']).toUpperCase() === 'SI', inc: x['Motivo'] ?? null, obs: x['Observaciones'] || '' }; }).filter(Boolean);
+    if (filas.length) { prog('silos…'); const d = await api('importarSilos', { filas }); res.push(`silos: ${d.agregadas} días nuevos, ${d.actualizadas} actualizados`); }
+  }
+  // Calidad: hojas de la página vieja o Excel de los equipos
+  let bac = [], milko = [];
+  if (wb.Sheets['BacSomatic']) bac = filasDe('BacSomatic').map(x => ({ fecha: fIso(x.fecha), hora: x.hora || '', id: String(x.id || ''), ufc: num(x.ufc), cs: num(x.cs) }));
+  if (wb.Sheets['MilkoScan']) milko = filasDe('MilkoScan').map(x => ({ fecha: fIso(x.fecha), hora: x.hora || '', id: String(x.id || ''), grasa: num(x.grasa), prot: num(x.prot), lac: num(x.lac), ts: num(x.ts), urea: num(x.urea), cas: num(x.cas) }));
+  if (!res.length && !bac.length && !milko.length) {
+    const eq = CAL.leerEquipo(X, wb);
+    if (eq) { bac = eq.bac; milko = eq.milko; }
+  }
+  bac = bac.filter(o => o.fecha && CAL.tambo(o.id)); milko = milko.filter(o => o.fecha && CAL.tambo(o.id));
+  if (bac.length || milko.length) {
+    let nb = 0, nm = 0;
+    for (let i = 0; i < Math.max(bac.length, milko.length); i += 800) {
+      prog(`calidad ${Math.min(i + 800, Math.max(bac.length, milko.length))} de ${Math.max(bac.length, milko.length)}…`);
+      const d = await api('importarCalidad', { bac: bac.slice(i, i + 800), milko: milko.slice(i, i + 800) }); nb += d.bac; nm += d.milko;
+    }
+    res.push(`calidad: ${nb} filas nuevas de BacSomatic y ${nm} de MilkoScan`);
+  }
+  if (!res.length) throw new Error('no reconozco este archivo.');
+  return res.join(' · ');
+}
+
+/* ---------- Calidad de leche (BacSomatic + MilkoScan) ---------- */
+var CAL = (() => {
+  const VARS = ['CS x10³', 'UFC x10³', 'Grasa %', 'Proteína %', 'Caseína %', 'Caseína/Proteína %', 'Lactosa %', 'ST %', 'Urea'];
+  const MAXT = 8, avg = a => { a = a.filter(x => x != null && isFinite(x)); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : null; };
+  const st = { sel: [], selX: 'Fecha', selY: 'UFC x10³', colF: {}, sk: '', sd: 1, d0: '', d1: '', vf: '', v0: '', v1: '' };
+  let HIT = [], SOLO = { b: [], m: [] };
+  const M = { datos: null };
+  // Muestra de tambo: "T12 ..." con fecha ddmmaaaa o dd/mm/aaaa en el nombre. T1 a T5 son tinas y no cuentan.
+  M.tambo = id => { const s = String(id || '').toUpperCase(), m = s.match(/^\s*T\s?(\d+)[AB]?\b/); if (!m || +m[1] <= 5) return null;
+    const d = s.match(/(?<!\d)(\d{2})(\d{2})(20\d{2})(?!\d)/) || s.match(/(?<!\d)(\d{2})\/(\d{2})\/(20\d{2})/); return d ? { c: 'T' + (+m[1]), f: d[3] + '-' + d[2] + '-' + d[1] } : null; };
+  // Si el año del nombre está mal tipeado y con el año del análisis cae en la misma semana, se usa ese.
+  const tkey = r => { const t = M.tambo(r.id); if (!t || !r.fecha) return t; const dif = f => (Date.parse(r.fecha) - Date.parse(f)) / 864e5; if (!(Math.abs(dif(t.f)) > 300)) return t;
+    const y = +r.fecha.slice(0, 4), f = [y, y - 1].map(a => a + t.f.slice(4)).find(x => { const q = dif(x); return q >= 0 && q <= 7; }); return f ? { c: t.c, f } : t; };
+  M.leerEquipo = (X, wb) => {
+    const ws = wb.Sheets[wb.SheetNames[0]], A = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+    const hi = A.findIndex(r => r && (r[0] == 'Fecha' || r[0] == 'Sample number')); if (hi < 0) return null;
+    const H = A[hi].map(x => String(x || '').trim()), isB = H[0] == 'Fecha', ex = n => H.indexOf(n), sw = n => H.findIndex(h => h.startsWith(n));
+    const nm = v => { v = typeof v == 'number' ? v : parseFloat(String(v).replace(',', '.')); return isFinite(v) ? v : null; };
+    const pc = v => typeof v == 'number' ? X.SSF.parse_date_code(v) : null;
+    const fIso = v => { const d = pc(v); if (!d || !d.y || d.y < 2000) return null; const e = pc(Math.round(v * 1440) / 1440); return e.y + '-' + pad2(e.m) + '-' + pad2(e.d); };
+    const fHora = (v, sec) => { if (typeof v == 'number') { const s = Math.round((v % 1) * 86400); return pad2(Math.floor(s / 3600) % 24) + ':' + pad2(Math.floor(s % 3600 / 60)) + (sec ? ':' + pad2(s % 60) : ''); } return v ? String(v).trim() : ''; };
+    const out = [];
+    for (const r of A.slice(hi + 1)) {
+      if (isB) { if (r[ex('Producto')] != 'Milk IBC-SCC' || r[ex('Tipo')] || r[ex('Problema')]) continue; const cs = nm(r[sw('SCC x')]); if (!(cs > 0)) continue;
+        out.push({ fecha: fIso(r[0]), hora: fHora(r[1], true), id: String(r[ex('ID usuario definido')] || ''), ufc: nm(r[sw('UFC')]), cs }); }
+      else { if (r[ex('Product')] != 'Cow Milk') continue; const d = r[1];
+        out.push({ fecha: fIso(d), hora: fHora(d, false), id: String(r[0] || ''), grasa: nm(r[ex('Fat')]), prot: nm(r[ex('Protein')]), lac: nm(r[ex('Lactose')]), ts: nm(r[ex('TS')]), urea: nm(r[ex('Urea')]), cas: nm(r[ex('Casein')]) }); }
+    }
+    return isB ? { bac: out, milko: [] } : { bac: [], milko: out };
+  };
+  function cruce(outer) {
+    const g = arr => { const m = {}; arr.forEach(r => { const t = tkey(r); if (!t) return; (m[t.c + '|' + t.f] ||= { t, r: [] }).r.push(r); }); return m; };
+    const b = g(M.datos.bac), k = g(M.datos.milko), out = [];
+    if (outer) SOLO = { b: Object.keys(b).filter(x => !k[x]).map(x => b[x].t.f).sort(), m: Object.keys(k).filter(x => !b[x]).map(x => k[x].t.f).sort() };
+    [...new Set(Object.keys(b).concat(Object.keys(k)))].forEach(key => { if (!outer && !(b[key] && k[key])) return; const B = b[key] ? b[key].r : [], Mi = k[key] ? k[key].r : [], t = (b[key] || k[key]).t;
+      const o = { Tambo: t.c, Fecha: t.f, 'CS x10³': avg(B.map(x => x.cs)), 'UFC x10³': avg(B.map(x => x.ufc)), 'Grasa %': avg(Mi.map(x => x.grasa)), 'Proteína %': avg(Mi.map(x => x.prot)), 'Caseína %': avg(Mi.map(x => x.cas)), 'Lactosa %': avg(Mi.map(x => x.lac)), 'ST %': avg(Mi.map(x => x.ts)), Urea: avg(Mi.map(x => x.urea)) };
+      o['Caseína/Proteína %'] = o['Caseína %'] && o['Proteína %'] ? o['Caseína %'] / o['Proteína %'] * 100 : null; out.push(o); });
+    return out.sort((a, b) => a.Tambo.localeCompare(b.Tambo, 'es', { numeric: true }) || a.Fecha.localeCompare(b.Fecha));
+  }
+  const corr = (x, y) => { const n = x.length; if (n < 3) return null; const mx = avg(x), my = avg(y); let a = 0, b = 0, c = 0; for (let i = 0; i < n; i++) { a += (x[i] - mx) * (y[i] - my); b += (x[i] - mx) ** 2; c += (y[i] - my) ** 2; } return b && c ? a / Math.sqrt(b * c) : null; };
+  const fd = t => { const d = new Date(t); return pad2(d.getUTCDate()) + '/' + pad2(d.getUTCMonth() + 1) + '/' + String(d.getUTCFullYear()).slice(2); };
+  const fn = (v, r) => r < 10 ? v.toFixed(2) : Math.round(v);
+  const dmy = f => f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4);
+  function plot(SR, xl, yl, isD) {
+    const cv = document.getElementById('qCv'); if (!cv) return; const W = cv.width = cv.clientWidth * 2, H = cv.height = 640, g = cv.getContext('2d'), cs = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const P = SR.flatMap(q => q.pts), lab = isD && SR.length > 1 && SR.length <= 4; HIT = []; qTt.hidden = true; g.clearRect(0, 0, W, H); if (!P.length) return;
+    const L = 120, R = lab ? 120 : 24, T = 20, B = 84, xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+    let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); const dx = (x1 - x0 || 1) * .05, dy = (y1 - y0 || 1) * .1; x0 -= dx; x1 += dx; y0 -= dy; y1 += dy;
+    const X = v => L + (v - x0) / (x1 - x0) * (W - L - R), Y = v => H - B - (v - y0) / (y1 - y0) * (H - T - B); g.font = '24px Nunito, Arial'; g.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) { const xv = x0 + (x1 - x0) * i / 4, yv = y0 + (y1 - y0) * i / 4; g.strokeStyle = '#e6dfcf'; if (i) { g.beginPath(); g.moveTo(L, Y(yv)); g.lineTo(W - R, Y(yv)); g.stroke(); }
+      g.fillStyle = '#6b7068'; g.textAlign = i == 4 && !lab ? 'right' : 'center'; g.fillText(isD ? fd(xv) : fn(xv, x1 - x0), X(xv), H - B + 32); g.textAlign = 'right'; g.fillText(fn(yv, y1 - y0), L - 8, Y(yv) + 8); }
+    g.strokeStyle = '#6b7068'; g.beginPath(); g.moveTo(L, T); g.lineTo(L, H - B); g.lineTo(W - R, H - B); g.stroke(); g.fillStyle = '#6b7068'; g.textAlign = 'center'; g.fillText(xl, (W - R + L) / 2, H - 12);
+    g.save(); g.translate(28, (H - B + T) / 2); g.rotate(-Math.PI / 2); g.fillText(yl, 0, 0); g.restore();
+    SR.forEach(q => { const c = q.k ? cs('--k' + q.k) : cs('--verde2');
+      if (q.line && q.pts.length > 1) { g.strokeStyle = c; g.lineWidth = 4; g.lineJoin = 'round'; g.beginPath(); q.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); }
+      g.fillStyle = c; g.strokeStyle = '#fff'; g.lineWidth = 3; g.globalAlpha = q.k ? 1 : .55; q.pts.forEach(p => { const px = X(p[0]), py = Y(p[1]); g.beginPath(); g.arc(px, py, q.k ? 8 : 6, 0, 7); g.fill(); if (q.k) g.stroke(); HIT.push({ x: px / 2, y: py / 2, q, p }); }); g.globalAlpha = 1; });
+    if (lab) { const E = SR.filter(q => q.pts.length).map(q => ({ q, y: Y(q.pts[q.pts.length - 1][1]), x: X(q.pts[q.pts.length - 1][0]) })).sort((a, b) => a.y - b.y);
+      for (let i = 1; i < E.length; i++) if (E[i].y - E[i - 1].y < 28) E[i].y = E[i - 1].y + 28;
+      g.font = 'bold 24px Nunito, Arial'; g.textAlign = 'left'; E.forEach(e => { g.fillStyle = cs('--k' + e.q.k); g.beginPath(); g.arc(e.x + 22, e.y, 6, 0, 7); g.fill(); g.fillStyle = '#1f2a22'; g.fillText(e.q.name, e.x + 34, e.y + 8); }); }
+    if (!isD) { const mx = avg(xs), my = avg(ys); let a = 0, b = 0; P.forEach(p => { a += (p[0] - mx) * (p[1] - my); b += (p[0] - mx) ** 2; }); if (b) { const m = a / b, k = my - m * mx; g.strokeStyle = '#1f2a22'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(x0), Y(k + m * x0)); g.lineTo(X(x1), Y(k + m * x1)); g.stroke(); } }
+  }
+  function tip(e) {
+    const cv = qCv, b = cv.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top, t = qTt; let best = null, bd2 = 24 * 24;
+    HIT.forEach(h => { const d = (h.x - mx) ** 2 + (h.y - my) ** 2; if (d < bd2) { bd2 = d; best = h; } }); if (!best) { t.hidden = true; return; }
+    const r = best.p[2], num = (k, v) => k + ': ' + v.toFixed(k.includes('x10') ? 0 : 2);
+    t.innerHTML = [r.Tambo + ' · ' + dmy(r.Fecha), num(st.selY, best.p[1])].concat(st.selX == 'Fecha' ? [] : [num(st.selX, best.p[0])]).map((x, i) => `<div${i ? '' : ' style="font-weight:800"'}>${esc(x)}</div>`).join('');
+    t.hidden = false; const w = t.offsetWidth, h = t.offsetHeight; t.style.left = Math.max(0, Math.min(b.width - w, best.x - w / 2)) + 'px'; t.style.top = (best.y - h - 12 < 0 ? best.y + 12 : best.y - h - 12) + 'px';
+  }
+  function match(v, q, num) {
+    q = q.trim(); if (!q) return true;
+    if (num) { if (v == null) return false; let m;
+      if (m = q.match(/^(>=|<=|>|<)\s*(-?[\d.,]+)$/)) { const n = parseFloat(m[2].replace(',', '.')); return m[1] == '>' ? v > n : m[1] == '<' ? v < n : m[1] == '>=' ? v >= n : v <= n; }
+      if (m = q.match(/^(-?[\d.,]+)\s*(?:\.\.|-)\s*(-?[\d.,]+)$/)) return v >= parseFloat(m[1].replace(',', '.')) && v <= parseFloat(m[2].replace(',', '.'));
+      return v.toFixed(2).includes(q.replace(',', '.')); }
+    q = q.toLowerCase(); if (q.includes('..')) { const p = q.split('..'), x = String(v).toLowerCase(); return (!p[0] || x >= p[0]) && (!p[1] || x <= p[1]); }
+    return String(v).toLowerCase().includes(q);
+  }
+  function tabla(c) {
+    const w = qCx; if (!c.length) { w.textContent = 'No hay tambos que cumplan el filtro.'; qTc.textContent = ''; return; }
+    const ks = Object.keys(c[0]), txt = x => x == 'Tambo' || x == 'Fecha';
+    w.innerHTML = `<table><thead><tr>${ks.map(x => `<th data-k="${esc(x)}" style="cursor:pointer">${esc(x)}${st.sk == x ? (st.sd > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr>
+      <tr>${ks.map(x => `<th><input data-f="${esc(x)}" value="${esc(st.colF[x] || '')}" placeholder="${x == 'Fecha' ? '2026-09 ó desde..hasta' : x == 'Tambo' ? 'T10' : '>400 · 200-300'}" style="min-width:90px;padding:4px 6px;font-size:12px"></th>`).join('')}</tr></thead><tbody></tbody></table>`;
+    const cuerpo = () => { let r = c.filter(o => ks.every(x => match(o[x], st.colF[x] || '', !txt(x))));
+      if (st.sk) r.sort((a, b) => { const x = a[st.sk], y = b[st.sk]; if (x == null) return 1; if (y == null) return -1; return (typeof x == 'number' ? x - y : String(x).localeCompare(String(y), 'es', { numeric: true })) * st.sd; });
+      else r.sort((a, b) => b.Fecha.localeCompare(a.Fecha) || a.Tambo.localeCompare(b.Tambo, 'es', { numeric: true }));
+      w.querySelector('tbody').innerHTML = r.slice(0, 1000).map(o => '<tr>' + ks.map(x => { const v = o[x]; return `<td class="${typeof v == 'number' ? 'num' : ''}">${typeof v == 'number' ? v.toFixed(x.includes('x10') ? 0 : 2) : esc(v ?? '')}</td>`; }).join('') + '</tr>').join('');
+      qTc.textContent = r.length + ' de ' + c.length + ' tambo-días' + (r.length > 1000 ? ' (se muestran los primeros 1000)' : '') + ' · tocá un encabezado para ordenar'; };
+    w.querySelector('thead').onclick = e => { const k = e.target.dataset.k; if (!k) return; st.sd = st.sk == k ? -st.sd : 1; st.sk = k; dibujar(); };
+    w.querySelector('thead').oninput = e => { const k = e.target.dataset.f; if (k == null) return; st.colF[k] = e.target.value; cuerpo(); };
+    cuerpo();
+  }
+  function dibujar() {
+    const D = M.datos, ult = a => a.reduce((m, r) => r.fecha && r.fecha > m ? r.fecha : m, ''), ub = ult(D.bac), um = ult(D.milko), gap = ub && um ? Math.round((Date.parse(ub) - Date.parse(um)) / 864e5) : 0;
+    qCnt.textContent = fmt(D.bac.length) + ' filas de BacSomatic' + (ub ? ' (último análisis: ' + dmy(ub) + ')' : '') + ' · ' + fmt(D.milko.length) + ' filas de MilkoScan' + (um ? ' (último análisis: ' + dmy(um) + ')' : '');
+    qCnw.hidden = Math.abs(gap) < 3; qCnw.textContent = qCnw.hidden ? '' : '⚠ ' + (gap > 0 ? 'MilkoScan' : 'BacSomatic') + ' está ' + Math.abs(gap) + ' días más atrasado: importá también ' + (gap > 0 ? 'RE-CAL-18' : 'RE-CAL-05') + ' para que los días nuevos aparezcan en «Tambos cruzados».';
+    const full = cruce(true), all = cruce(false), codes = [...new Set(full.map(r => r.Tambo))];
+    st.sel = st.sel.filter(t => codes.includes(t.c)); const S = new Set(st.sel.map(t => t.c));
+    qT.innerHTML = `<option value="">${st.sel.length ? 'Agregar otro tambo…' : 'Todos los tambos'}</option>` + codes.filter(c => !S.has(c)).map(c => `<option>${c}</option>`).join(''); qT.disabled = st.sel.length >= MAXT;
+    qX.innerHTML = ['Fecha'].concat(VARS).map(v => `<option ${v == st.selX ? 'selected' : ''}>${v}</option>`).join('');
+    qY.innerHTML = VARS.map(v => `<option ${v == st.selY ? 'selected' : ''}>${v}</option>`).join('');
+    qVf.innerHTML = `<option value="">Sin filtro por valor</option>` + VARS.map(v => `<option ${v == st.vf ? 'selected' : ''}>${v}</option>`).join('');
+    const V0 = parseFloat(st.v0), V1 = parseFloat(st.v1), inV = r => { if (!st.vf) return true; const v = r[st.vf]; if (v == null) return false; return (isNaN(V0) || v >= V0) && (isNaN(V1) || v <= V1); };
+    const f = a => a.filter(r => (!st.sel.length || S.has(r.Tambo)) && (!st.d0 || r.Fecha >= st.d0) && (!st.d1 || r.Fecha <= st.d1) && inV(r)), isD = st.selX == 'Fecha';
+    let P = f(full).filter(r => r[st.selY] != null && (isD || r[st.selX] != null)).map(r => [isD ? Date.parse(r.Fecha + 'T00:00:00Z') : r[st.selX], r[st.selY], r]); if (isD) P.sort((a, b) => a[0] - b[0]);
+    const SR = st.sel.length ? st.sel.map(t => ({ name: t.c, k: t.k, line: isD, pts: P.filter(p => p[2].Tambo == t.c) })) : [{ name: '', k: 0, line: false, pts: P }];
+    const ys = P.map(p => p[1]), rr = isD ? null : corr(P.map(p => p[0]), ys);
+    qSx.textContent = P.length ? (P.length + ' puntos' + (st.sel.length ? ' · ' + st.sel.map(t => t.c).join(', ') : '') + ' · ' + st.selY + ': promedio ' + avg(ys).toFixed(2) + ', mín ' + Math.min(...ys).toFixed(2) + ', máx ' + Math.max(...ys).toFixed(2) + (rr == null ? '' : ' · correlación ' + rr.toFixed(2))) : 'No hay datos para esa combinación todavía.';
+    qTg.innerHTML = st.sel.map(t => { const q = SR.find(x => x.name == t.c), v = q ? q.pts.map(p => p[1]) : []; return `<span class="chipq"><i style="background:var(--k${t.k})"></i><b>${t.c}</b><span>${v.length ? 'prom. ' + avg(v).toFixed(2) + ' · ' + v.length + (v.length == 1 ? ' punto' : ' puntos') : 'sin datos'}</span><button data-x="${t.c}" aria-label="Quitar ${t.c}">×</button></span>`; }).join('')
+      + (st.sel.length > 1 ? '<button class="btn sec chico" data-x="*">Quitar todos</button>' : '') + (st.sel.length >= MAXT ? `<span class="aviso">Hasta ${MAXT} tambos a la vez.</span>` : '');
+    plot(SR, st.selX, st.selY, isD);
+    const ns = SOLO.b.length + SOLO.m.length; qSo.hidden = !ns; qSo.textContent = ns ? `Hay ${fmt(ns)} tambo-días con un solo análisis que no figuran en esta tabla; aparecen cuando se importa el otro equipo.` : '';
+    tabla(f(all));
+  }
+  M.vista = async c => {
+    if (!M.datos) { c.innerHTML = '<div class="cargando">Cargando análisis…</div>'; try { M.datos = await api('calidad'); } catch (x) { c.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; return; } }
+    c.innerHTML = `<div class="panel"><h2>Planilla acumulada</h2><p class="aviso" id="qCnt" style="margin:0"></p><p class="aviso" id="qCnw" hidden style="color:var(--alerta)"></p>${esEditor() ? '<p class="aviso" style="margin:6px 0 0">Para sumar análisis nuevos: pestaña <b>Importar</b> con los Excel RE-CAL-05 y RE-CAL-18.</p>' : ''}</div>
+      <div class="panel"><h2>Gráfico</h2>
+        <div class="herr"><label style="margin:0">Tambo<select id="qT"></select></label><label style="margin:0">Eje X<select id="qX"></select></label><label style="margin:0">Eje Y<select id="qY"></select></label></div>
+        <div class="herr" id="qTg"></div>
+        <div class="herr"><label style="margin:0">Desde<input type="date" id="qD0" value="${st.d0}"></label><label style="margin:0">Hasta<input type="date" id="qD1" value="${st.d1}"></label>
+          <label style="margin:0">Filtrar por valor<select id="qVf"></select></label><input id="qV0" placeholder="mín" value="${esc(st.v0)}" style="max-width:90px;min-width:70px"><input id="qV1" placeholder="máx" value="${esc(st.v1)}" style="max-width:90px;min-width:70px">
+          <button class="btn sec chico" id="qLimpiar">Limpiar filtros</button></div>
+        <p class="aviso" id="qSx"></p><div style="position:relative"><canvas id="qCv" style="width:100%;height:320px"></canvas><div id="qTt" class="tooltip" hidden></div></div></div>
+      <div class="panel"><h2>Tambos cruzados (código + fecha)</h2><p class="aviso">Se excluyen T1 a T5 (tinas). Silos y otras muestras no se cruzan.</p><p class="aviso" id="qSo" hidden></p><p class="aviso" id="qTc"></p><div id="qCx" style="overflow-x:auto"></div></div>`;
+    qT.onchange = () => { const v = qT.value; if (v && st.sel.length < MAXT) { let k = 1; while (st.sel.some(t => t.k == k)) k++; st.sel.push({ c: v, k }); } dibujar(); };
+    qX.onchange = () => { st.selX = qX.value; dibujar(); }; qY.onchange = () => { st.selY = qY.value; dibujar(); };
+    qD0.onchange = () => { st.d0 = qD0.value; dibujar(); }; qD1.onchange = () => { st.d1 = qD1.value; dibujar(); };
+    qVf.onchange = () => { st.vf = qVf.value; dibujar(); }; qV0.oninput = () => { st.v0 = qV0.value; dibujar(); }; qV1.oninput = () => { st.v1 = qV1.value; dibujar(); };
+    qLimpiar.onclick = () => { Object.assign(st, { d0: '', d1: '', vf: '', v0: '', v1: '', colF: {} }); qD0.value = qD1.value = qV0.value = qV1.value = ''; dibujar(); };
+    qTg.onclick = e => { const x = e.target.dataset.x; if (!x) return; st.sel = x == '*' ? [] : st.sel.filter(t => t.c != x); dibujar(); };
+    qCv.addEventListener('pointermove', tip); qCv.addEventListener('pointerdown', tip); qCv.addEventListener('pointerleave', () => { qTt.hidden = true; });
+    dibujar();
+  };
+  return M;
+})();
+
+/* ---------- Silos: rendimiento por marca con la leche del silo ---------- */
+var SIL = (() => {
+  const MARCA = { '288': 'Coopagro', '840': 'La Serenísima', '990': 'CASANTO', '125': 'PIANO', '488': 'Tybo', '773': 'Tybo marca blanca' }, MK = { '288': 1, '840': 2, '990': 3 };
+  const VSC = { Kg: 0.82, Kp: 0.75, k0: 0.1, f: 1.09, dens: 1.031, hum: 48 };
+  const scod = r => r.cod || ((/^[A-L]\d{4}(\d{3})\d{2}[A-Z]$/.exec(r.lote || '') || [])[1] || ''), smar = r => MARCA[scod(r)] || ('Código ' + (scod(r) || '?'));
+  const svs = (g, p) => g == null || p == null ? null : ((VSC.Kp * p + VSC.Kg * g) - VSC.k0) * VSC.f * VSC.dens / (1 - VSC.hum / 100);
+  const f2 = (v, d) => v == null || !isFinite(v) ? '—' : fmt(v, d), skp = (kg, l, p) => p ? kg / (l * VSC.dens * p / 100) : null;
+  const dmy = f => f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4);
+  const st = { d0: '', d1: '', xi: true };
+  const M = { datos: null };
+  function agg(R) {
+    const L = R.reduce((a, r) => a + r.litros, 0), K = R.reduce((a, r) => a + r.kg, 0), w = (k, rs) => { rs = rs.filter(r => r[k] != null); const l = rs.reduce((a, r) => a + r.litros, 0); return l ? rs.reduce((a, r) => a + r[k] * r.litros, 0) / l : null; };
+    const pk = R.filter(r => r.sprot != null).reduce((a, r) => a + r.litros * VSC.dens * r.sprot / 100, 0), sk = R.filter(r => r.sprot != null && r.smg != null).reduce((a, r) => a + r.litros * VSC.dens * (r.sprot + r.smg) / 100, 0);
+    const vs = w('vs', R.map(r => ({ ...r, vs: svs(r.tmg, r.tprot) })));
+    return { n: R.length, L, K, rend: L ? K / L * 100 : null, smg: w('smg', R), sprot: w('sprot', R), tmg: w('tmg', R), tprot: w('tprot', R), kgp: pk ? K / pk : null, kgs: sk ? K / sk : null, vs, ef: vs && L ? K / L * 100 / vs * 100 : null };
+  }
+  function dibujar(c) {
+    const T = M.datos.silos, R0 = T.filter(r => (!st.d0 || r.fecha >= st.d0) && (!st.d1 || r.fecha <= st.d1)), nx = R0.filter(r => r.exc).length, R = st.xi ? R0.filter(r => !r.exc) : R0;
+    if (!T.length) { c.innerHTML = `<div class="panel aviso">Todavía no hay días cargados.${esEditor() ? ' Traelos desde la pestaña Importar.' : ''}</div>`; return; }
+    const G = {}; R.forEach(r => (G[smar(r)] ||= []).push(r));
+    const ks = Object.keys(G).sort((a, b) => (MK[scod(G[a][0])] || 9) - (MK[scod(G[b][0])] || 9) || a.localeCompare(b)), A = {};
+    const marcas = ks.map(k => { const a = A[k] = agg(G[k]); return `<tr><td><i class="punto" style="background:var(--k${MK[scod(G[k][0])] || 4})"></i>${esc(k)}</td>` + [[a.n, 0], [a.L, 0], [a.rend, 3], [a.smg, 2], [a.sprot, 2], [a.tmg, 2], [a.tprot, 2], [a.kgp, 3], [a.kgs, 3], [a.vs, 3], [a.ef, 1]].map(q => `<td class="num">${f2(q[0], q[1])}</td>`).join('') + '</tr>'; }).join('');
+    const C = A['Coopagro'], S = A['La Serenísima'], sg = (v, n) => (v >= 0 ? '+' : '−') + f2(Math.abs(v), n);
+    let comp = R.length ? 'Para comparar Coopagro con La Serenísima tienen que estar las dos marcas en el período elegido.' : '';
+    if (C && S) { const d = S.rend - C.rend, dp = (S.kgp - C.kgp) / C.kgp * 100, dm = S.sprot - C.sprot;
+      comp = 'La Serenísima vs. Coopagro: ' + sg(d, 3) + ' kg cada 100 L de rendimiento real (' + sg(d / C.rend * 100, 1) + ' %), con ' + sg(dm, 2) + ' puntos de proteína en el silo. Por kg de proteína del silo la diferencia es ' + sg(dp, 1) + ' %: ' + (Math.abs(dp) < 1 ? 'casi toda la diferencia de rendimiento la explica la leche.' : dp > 0 ? 'La Serenísima rinde más aun descontando la leche.' : 'Coopagro rinde más una vez descontada la leche.'); }
+    const dias = R0.slice().reverse().map(r => { const v = svs(r.tmg, r.tprot), rd = r.kg / r.litros * 100;
+      return `<tr style="${r.exc && st.xi ? 'opacity:.55' : ''}"><td><input type="checkbox" data-f="${r.fecha}" ${r.exc ? 'checked' : ''} ${esEditor() ? '' : 'disabled'} aria-label="Incidente ${dmy(r.fecha)}" style="width:auto"></td>
+        <td style="white-space:nowrap" title="${esc(r.inc)}">${dmy(r.fecha)}${r.inc ? ' ⚠' : ''}</td><td title="${esc(r.obs)}">${esc(r.lote)}${r.obs ? ' *' : ''}</td><td>${esc(smar(r))}</td>`
+        + [[r.litros, 0], [r.kg, 0], [rd, 3], [r.smg, 2], [r.sprot, 2], [r.tmg, 2], [r.tprot, 2], [skp(r.kg, r.litros, r.sprot), 3], [v, 3], [v ? rd / v * 100 : null, 1]].map(q => `<td class="num">${f2(q[0], q[1])}</td>`).join('') + '</tr>'; }).join('');
+    const ob = R0.filter(r => r.obs || r.inc);
+    c.innerHTML = `<div class="panel"><h2>Rendimiento por marca con la leche del silo</h2>
+      <p class="aviso" style="margin-top:0">Rendimiento real de cada día (kg cada 100 L) junto a la grasa y la proteína de la leche de silo que entró a las tinas, ponderadas por litros. Para comparar marcas sin el efecto de la leche, mirá los kg de queso por kg de proteína del silo.</p>
+      <div class="herr"><label style="margin:0">Desde<input type="date" id="sD0" value="${st.d0}"></label><label style="margin:0">Hasta<input type="date" id="sD1" value="${st.d1}"></label><button class="btn sec chico" id="sTodo">Todo</button>
+        <label style="margin:0;display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="sXi" ${st.xi ? "checked" : ""} style="width:auto;flex:0;min-width:0"> Excluir días con incidente</label></div>
+      <p class="aviso">${R0.length} días con composición de silo${nx ? (st.xi ? ' · ' + nx + ' excluidos por incidente' : ' · ' + nx + ' con incidente, incluidos') : ''}.</p>
+      <div style="overflow-x:auto"><table><thead><tr><th>Marca</th><th class="num">Días</th><th class="num">Litros</th><th class="num">Rend. real (kg/100 L)</th><th class="num">MG silo %</th><th class="num">Prot. silo %</th><th class="num">MG tina %</th><th class="num">Prot. tina %</th><th class="num">kg queso / kg prot. silo</th><th class="num">kg queso / kg MG+prot.</th><th class="num">Van Slyke</th><th class="num">Eficiencia %</th></tr></thead><tbody>${marcas}</tbody></table></div>
+      <p><b>${esc(comp)}</b></p></div>
+      <div class="panel"><h2>Proteína del silo y rendimiento real</h2><p class="aviso" style="margin-top:0">Cada punto es un día; los huecos son días con incidente. Si los puntos de una marca quedan más arriba con la misma proteína, esa marca rinde más con la misma leche.</p>
+        <div class="herr" id="sLg"></div><div style="position:relative"><svg id="sSv" style="width:100%;height:300px;display:block" role="img" aria-label="Proteína del silo contra rendimiento real"></svg><div id="sTt" class="tooltip" hidden></div></div></div>
+      <div class="panel"><h2>Por día</h2><p class="aviso" style="margin-top:0">${esEditor() ? 'Marcá «Incidente» en los días con problemas de proceso (paradas, agua en la leche, scrap fuera de cuenta) para sacarlos de la comparación.' : 'Los días tildados tuvieron un incidente de proceso.'}</p>
+        <div style="overflow-x:auto"><table><thead><tr><th>Incidente</th><th>Fecha</th><th>Lote</th><th>Marca</th><th class="num">Litros</th><th class="num">Kg</th><th class="num">Rend. real</th><th class="num">MG silo</th><th class="num">Prot. silo</th><th class="num">MG tina</th><th class="num">Prot. tina</th><th class="num">kg / kg prot. silo</th><th class="num">Van Slyke</th><th class="num">Efic. %</th></tr></thead><tbody id="sDias">${dias}</tbody></table></div>
+        <p class="aviso">Van Slyke con la grasa y proteína de la leche de tina y humedad fija de 48 %.${ob.length ? ' * ' + esc(ob.map(r => dmy(r.fecha) + ': ' + [r.inc, r.obs].filter(Boolean).join(' ')).join(' · ')) : ''}</p></div>`;
+    sD0.onchange = () => { st.d0 = sD0.value; dibujar(c); }; sD1.onchange = () => { st.d1 = sD1.value; dibujar(c); };
+    sTodo.onclick = () => { st.d0 = st.d1 = ''; dibujar(c); }; sXi.onchange = () => { st.xi = sXi.checked; dibujar(c); };
+    sDias.onchange = async e => { const f = e.target.dataset.f; if (!f || !esEditor()) return; const r = T.find(x => x.fecha === f), exc = e.target.checked;
+      const inc = exc ? prompt('Motivo del incidente (opcional):', r.inc || '') : r.inc; if (exc && inc === null) { e.target.checked = false; return; }
+      try { await api('incidenteSilo', { fecha: f, exc, inc: inc || '' }); r.exc = exc; r.inc = inc || ''; dibujar(c); } catch (x) { e.target.checked = !exc; alert(x.message); } };
+    grafico(R0);
+  }
+  function grafico(R) {
+    const sv = sSv, P = R.filter(r => r.sprot != null).map(r => ({ x: r.sprot, y: r.kg / r.litros * 100, r })); if (!P.length) return;
+    const W = sv.clientWidth || 600, H = 300, L = 56, Rr = 16, T = 14, B = 44; sv.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    let x0 = Math.min(...P.map(p => p.x)), x1 = Math.max(...P.map(p => p.x)), y0 = Math.min(...P.map(p => p.y)), y1 = Math.max(...P.map(p => p.y)); const dx = (x1 - x0 || .1) * .08, dy = (y1 - y0 || .2) * .12; x0 -= dx; x1 += dx; y0 -= dy; y1 += dy;
+    const X = v => L + (v - x0) / (x1 - x0) * (W - L - Rr), Y = v => H - B - (v - y0) / (y1 - y0) * (H - T - B);
+    let h = '';
+    for (let i = 0; i <= 4; i++) { const yv = y0 + (y1 - y0) * i / 4, xv = x0 + (x1 - x0) * i / 4; h += `<line x1="${L}" x2="${W - Rr}" y1="${Y(yv)}" y2="${Y(yv)}" stroke="#e6dfcf"/><text x="${L - 6}" y="${Y(yv) + 4}" text-anchor="end" font-size="11" fill="#6b7068">${f2(yv, 2)}</text><text x="${X(xv)}" y="${H - B + 16}" text-anchor="middle" font-size="11" fill="#6b7068">${f2(xv, 2)}</text>`; }
+    h += `<text x="${(L + W - Rr) / 2}" y="${H - 6}" text-anchor="middle" font-size="12" fill="#6b7068">Proteína del silo %</text><text x="12" y="${(T + H - B) / 2}" text-anchor="middle" font-size="12" fill="#6b7068" transform="rotate(-90 12 ${(T + H - B) / 2})">Rend. real kg/100 L</text>`;
+    const seen = {};
+    P.forEach((p, i) => { const k = MK[scod(p.r)] || 4, ex = p.r.exc && st.xi; seen[smar(p.r)] = k;
+      h += `<circle data-i="${i}" cx="${X(p.x)}" cy="${Y(p.y)}" r="6" fill="${ex ? '#fff' : `var(--k${k})`}" stroke="${ex ? `var(--k${k})` : '#fff'}" stroke-width="2" tabindex="0"/>`; });
+    sv.innerHTML = h;
+    sLg.innerHTML = Object.keys(seen).sort((a, b) => seen[a] - seen[b]).map(n => `<span class="chipq"><i style="background:var(--k${seen[n]})"></i><b>${esc(n)}</b></span>`).join('');
+    const ver = e => { const i = e.target.dataset && e.target.dataset.i; if (i == null) return; const p = P[i], t = sTt;
+      t.innerHTML = [smar(p.r) + ' · ' + dmy(p.r.fecha), 'Prot. silo ' + f2(p.x, 2) + ' % · MG silo ' + f2(p.r.smg, 2) + ' %', 'Rend. real ' + f2(p.y, 3) + ' kg/100 L'].concat(p.r.exc ? ['Incidente' + (p.r.inc ? ': ' + p.r.inc : '')] : []).map((x, j) => `<div${j ? '' : ' style="font-weight:800"'}>${esc(x)}</div>`).join('');
+      t.hidden = false; const b = sv.getBoundingClientRect(), cx = X(p.x) * b.width / W, cy = Y(p.y) * b.height / H;
+      t.style.left = Math.max(0, Math.min(b.width - t.offsetWidth, cx - t.offsetWidth / 2)) + 'px'; t.style.top = (cy - t.offsetHeight - 10 < 0 ? cy + 10 : cy - t.offsetHeight - 10) + 'px'; };
+    sv.onpointerover = ver; sv.onpointerdown = ver; sv.onfocusin = ver; sv.onpointerleave = () => { sTt.hidden = true; };
+  }
+  M.vista = async c => {
+    if (!M.datos) { c.innerHTML = '<div class="cargando">Cargando silos…</div>'; try { M.datos = await api('silos'); } catch (x) { c.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; return; } }
+    dibujar(c);
+  };
+  return M;
+})();
 
 /* ---------- Inicio ---------- */
 if (S.token) cargar().catch(() => salir());
