@@ -77,6 +77,8 @@ table.tinas td.x button{border:0;background:none;color:var(--rojo);font-size:15p
 .chipq i,.punto{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px}
 .chipq span{color:var(--gris)}.chipq button{border:0;background:none;color:var(--gris);font-size:15px;padding:2px 8px}
 .tooltip{position:absolute;pointer-events:none;background:var(--tinta);color:#fff;border-radius:6px;padding:5px 8px;font-size:12px;line-height:1.35;white-space:nowrap;z-index:2}
+.fuera2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:14px;align-items:start}
+@media (max-width:720px){.fuera2{grid-template-columns:1fr}}
 tr.sel td{background:var(--verdeclaro)}
 tr.tot td{font-weight:800;border-top:2px solid var(--linea)}
 td.falta{color:var(--gris);font-style:italic}
@@ -218,8 +220,9 @@ const PRODUCTOS = {
   '288': { nombre: 'Mozzarella Coopagro', clase: 'coop' },
   '990': { nombre: 'Mozzarella CASANTO', clase: 'casanto' },
   '840': { nombre: 'Mozzarella LSB', clase: 'lsb' },
-  '125': { nombre: 'Mozzarella 125', clase: 'otro' },
-  '488': { nombre: 'Tybo Piano', clase: 'otro' }
+  '125': { nombre: 'PIANO', clase: 'otro' },
+  '488': { nombre: 'Tybo', clase: 'otro' },
+  '773': { nombre: 'Tybo marca blanca', clase: 'otro' }
 };
 
 let S = { token: localStorage.getItem('stk_token'), usuario: null, racks: [], pos: [], tab: 'resumen' };
@@ -452,7 +455,7 @@ async function vFotos(v) {
       <div class="pasos">
         <div><b>1</b><span>Bajá las fotos pendientes.</span><button class="btn chico" id="fBajar">Bajar pendientes</button></div>
         <div><b>2</b><span>Leelas en Claude y tocá «Descargar para la app».</span><a class="btn sec chico" href="${esc(LECTOR_URL)}" target="_blank" rel="noopener">Abrir lector</a></div>
-        <div><b>3</b><span>Subí el archivo que bajaste.</span><label class="btn sec chico" style="margin:0;color:var(--verde)">Elegir archivo<input type="file" id="fLectura" accept=".json,application/json" hidden></label></div>
+        <div><b>3</b><span>Subí el archivo que bajaste.</span><label class="btn sec chico" style="margin:0;color:var(--verde)">Elegir archivo<input type="file" id="fLectura" hidden></label></div>
       </div><p class="aviso" id="fPaso"></p></div>` : ''}
     <div class="panel"><h2>Subir fotos de planillas</h2>
     <div class="fila2"><div><label>Rack</label><select id="fRack"><option value="">(varios / sin rack)</option>
@@ -1165,6 +1168,60 @@ var CAL = (() => {
     const ns = SOLO.b.length + SOLO.m.length; qSo.hidden = !ns; qSo.textContent = ns ? `Hay ${fmt(ns)} tambo-días con un solo análisis que no figuran en esta tabla; aparecen cuando se importa el otro equipo.` : '';
     tabla(f(all));
   }
+  /* Tambos fuera de especificación: un renglón por tambo y día con algún valor fuera de límite */
+  const LIM0 = { ufc: 100, cs: 400, grasa: 3.0, prot: 2.9 };
+  const fe = { p: 'mes', d0: '', d1: '', par: '' };
+  const lim = () => ({ ...LIM0, ...(M.datos.espec || {}) });
+  const dec2 = v => String(v).replace('.', ',');
+  function fueraInit() {
+    const L = lim();
+    if (window.lUfc) {
+      lUfc.value = dec2(L.ufc); lCs.value = dec2(L.cs); lGr.value = dec2(L.grasa); lPr.value = dec2(L.prot);
+      lG.onclick = async () => {
+        const n = { ufc: numAr(lUfc.value), cs: numAr(lCs.value), grasa: numAr(lGr.value), prot: numAr(lPr.value) };
+        if (Object.values(n).some(v => v == null)) { lM.textContent = 'Completá los cuatro límites.'; return; }
+        lG.disabled = true;
+        try { await api('especLeche', { espec: n }); M.datos.espec = n; lM.textContent = 'Guardado.'; fuera(); } catch (x) { lM.textContent = x.message; }
+        lG.disabled = false;
+      };
+    }
+    eRes.parentElement.querySelector('[data-p]').parentElement.onclick = e => { const p = e.target.dataset.p; if (!p) return; fe.p = p; fe.d0 = fe.d1 = ''; fuera(); };
+    eD0.onchange = () => { fe.p = ''; fe.d0 = eD0.value; fuera(); };
+    eD1.onchange = () => { fe.p = ''; fe.d1 = eD1.value; fuera(); };
+    eP.onchange = () => { fe.par = eP.value; fuera(); };
+    fuera();
+  }
+  function fuera() {
+    const L = lim(), todas = cruce(true), fechas = todas.map(r => r.Fecha).sort(), ult = fechas[fechas.length - 1] || '';
+    const masD = (f, n) => { const d = new Date(f + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    let d0 = fe.d0, d1 = fe.d1;
+    if (fe.p === 'dia') { d0 = d1 = ult; }
+    else if (fe.p === 'mes') { d0 = ult.slice(0, 8) + '01'; d1 = ult; }
+    else if (fe.p === '30') { d0 = ult ? masD(ult, -29) : ''; d1 = ult; }
+    else if (fe.p === 'todo') { d0 = d1 = ''; }
+    eD0.value = d0; eD1.value = d1;
+    eRes.parentElement.querySelectorAll('[data-p]').forEach(b => { const on = b.dataset.p === fe.p; b.style.background = on ? 'var(--verde)' : ''; b.style.color = on ? '#fff' : ''; });
+    const chk = { ufc: ['UFC x10³', v => v > L.ufc, 'UFC'], cs: ['CS x10³', v => v > L.cs, 'CS'], grasa: ['Grasa %', v => v < L.grasa, 'Grasa'], prot: ['Proteína %', v => v < L.prot, 'Proteína'] };
+    const enPer = todas.filter(r => (!d0 || r.Fecha >= d0) && (!d1 || r.Fecha <= d1));
+    const malos = enPer.map(r => ({ r, f: Object.keys(chk).filter(k => r[chk[k][0]] != null && chk[k][1](r[chk[k][0]])) })).filter(x => x.f.length && (!fe.par || x.f.includes(fe.par)));
+    const per = d0 && d1 ? (d0 === d1 ? 'el ' + dmy(d0) : 'del ' + dmy(d0) + ' al ' + dmy(d1)) : 'todo lo cargado';
+    eLim.textContent = `Límites: UFC hasta ${fmt(L.ufc)} x10³ · CS hasta ${fmt(L.cs)} x10³ · grasa mínimo ${fmt(L.grasa, 2)} % · proteína mínimo ${fmt(L.prot, 2)} %. Período: ${per}.`;
+    if (!enPer.length) { eRes.innerHTML = '<p class="aviso">No hay análisis de tambos en ese período.</p>'; return; }
+    const tambos = new Set(enPer.map(r => r.Tambo)), tMal = new Set(malos.map(x => x.r.Tambo));
+    const porT = {}; malos.forEach(x => { const o = porT[x.r.Tambo] ||= { n: 0, p: {} }; o.n++; x.f.forEach(k => o.p[k] = (o.p[k] || 0) + 1); });
+    const rank = Object.entries(porT).sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0], 'es', { numeric: true }));
+    const celda = (r, k, dig) => { const v = r[chk[k][0]], m = v != null && chk[k][1](v); return `<td class="num" style="${m ? 'color:var(--rojo);font-weight:800;background:#f6dcd8' : ''}">${v == null ? '–' : fmt(v, dig)}</td>`; };
+    eRes.innerHTML = `<div class="kpis" style="margin-bottom:10px">
+        <div class="kpi"><div class="t">Tambos fuera</div><div class="v">${tMal.size} <span style="font-size:15px;color:var(--gris)">de ${tambos.size}</span></div></div>
+        <div class="kpi"><div class="t">Análisis fuera</div><div class="v">${malos.length} <span style="font-size:15px;color:var(--gris)">de ${enPer.length}</span></div></div>
+        ${['ufc', 'cs', 'grasa', 'prot'].map(k => `<div class="kpi"><div class="t">${chk[k][2]}</div><div class="v">${malos.filter(x => x.f.includes(k)).length}</div><div class="aviso">análisis fuera</div></div>`).join('')}</div>
+      ${malos.length ? `<div class="fuera2">
+        <div><h2 style="font-size:15px">Por tambo</h2><table><thead><tr><th>Tambo</th><th class="num">Veces fuera</th><th>En qué</th></tr></thead><tbody>
+          ${rank.map(([t, o]) => `<tr><td><b>${esc(t)}</b></td><td class="num">${o.n}</td><td style="font-size:12px">${Object.entries(o.p).map(([k, n]) => chk[k][2] + (n > 1 ? ' ×' + n : '')).join(', ')}</td></tr>`).join('')}</tbody></table></div>
+        <div><h2 style="font-size:15px">Detalle</h2><div style="overflow:auto;max-height:420px"><table><thead><tr><th>Fecha</th><th>Tambo</th><th class="num">UFC x10³</th><th class="num">CS x10³</th><th class="num">Grasa %</th><th class="num">Proteína %</th></tr></thead><tbody>
+          ${malos.sort((a, b) => b.r.Fecha.localeCompare(a.r.Fecha) || a.r.Tambo.localeCompare(b.r.Tambo, 'es', { numeric: true })).map(({ r }) => `<tr><td>${dmy(r.Fecha)}</td><td><b>${esc(r.Tambo)}</b></td>${celda(r, 'ufc', 0)}${celda(r, 'cs', 0)}${celda(r, 'grasa', 2)}${celda(r, 'prot', 2)}</tr>`).join('')}</tbody></table></div></div></div>`
+        : '<p class="aviso" style="color:var(--verde);font-weight:800">Ningún tambo fuera de especificación en ese período.</p>'}`;
+  }
   M.vista = async c => {
     if (!M.datos) { c.innerHTML = '<div class="cargando">Cargando análisis…</div>'; try { M.datos = await api('calidad'); } catch (x) { c.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; return; } }
     c.innerHTML = `<div class="panel"><h2>Planilla acumulada</h2><p class="aviso" id="qCnt" style="margin:0"></p><p class="aviso" id="qCnw" hidden style="color:var(--alerta)"></p>${esEditor() ? '<p class="aviso" style="margin:6px 0 0">Para sumar análisis nuevos: pestaña <b>Importar</b> con los Excel RE-CAL-05 y RE-CAL-18.</p>' : ''}</div>
@@ -1175,6 +1232,13 @@ var CAL = (() => {
           <label style="margin:0">Filtrar por valor<select id="qVf"></select></label><input id="qV0" placeholder="mín" value="${esc(st.v0)}" style="max-width:90px;min-width:70px"><input id="qV1" placeholder="máx" value="${esc(st.v1)}" style="max-width:90px;min-width:70px">
           <button class="btn sec chico" id="qLimpiar">Limpiar filtros</button></div>
         <p class="aviso" id="qSx"></p><div style="position:relative"><canvas id="qCv" style="width:100%;height:320px"></canvas><div id="qTt" class="tooltip" hidden></div></div></div>
+      <div class="panel"><h2>Tambos fuera de especificación</h2>
+        <div class="herr"><button class="btn sec chico" data-p="dia">Último día</button><button class="btn sec chico" data-p="mes">Último mes</button><button class="btn sec chico" data-p="30">Últimos 30 días</button><button class="btn sec chico" data-p="todo">Todo</button>
+          <label style="margin:0">Desde<input type="date" id="eD0"></label><label style="margin:0">Hasta<input type="date" id="eD1"></label>
+          <label style="margin:0">Parámetro<select id="eP"><option value="">Cualquiera</option><option value="ufc">UFC</option><option value="cs">CS</option><option value="grasa">Grasa</option><option value="prot">Proteína</option></select></label></div>
+        <p class="aviso" id="eLim"></p>
+        <div id="eRes"></div>
+        ${esEditor() ? '<details style="margin-top:8px"><summary class="aviso" style="cursor:pointer">Cambiar los límites</summary><div class="fila3" style="margin-top:6px"><div><label>UFC máx. (x10³)</label><input id="lUfc" inputmode="decimal"></div><div><label>CS máx. (x10³)</label><input id="lCs" inputmode="decimal"></div><div><label>Grasa mín. (%)</label><input id="lGr" inputmode="decimal"></div><div><label>Proteína mín. (%)</label><input id="lPr" inputmode="decimal"></div></div><div class="acciones" style="justify-content:flex-start"><button class="btn chico" id="lG">Guardar límites</button><span class="aviso" id="lM"></span></div></details>' : ''}</div>
       <div class="panel"><h2>Tambos cruzados (código + fecha)</h2><p class="aviso">Se excluyen T1 a T5 (tinas). Silos y otras muestras no se cruzan.</p><p class="aviso" id="qSo" hidden></p><p class="aviso" id="qTc"></p><div id="qCx" style="overflow-x:auto"></div></div>`;
     qT.onchange = () => { const v = qT.value; if (v && st.sel.length < MAXT) { let k = 1; while (st.sel.some(t => t.k == k)) k++; st.sel.push({ c: v, k }); } dibujar(); };
     qX.onchange = () => { st.selX = qX.value; dibujar(); }; qY.onchange = () => { st.selY = qY.value; dibujar(); };
@@ -1182,6 +1246,7 @@ var CAL = (() => {
     qVf.onchange = () => { st.vf = qVf.value; dibujar(); }; qV0.oninput = () => { st.v0 = qV0.value; dibujar(); }; qV1.oninput = () => { st.v1 = qV1.value; dibujar(); };
     qLimpiar.onclick = () => { Object.assign(st, { d0: '', d1: '', vf: '', v0: '', v1: '', colF: {} }); qD0.value = qD1.value = qV0.value = qV1.value = ''; dibujar(); };
     qTg.onclick = e => { const x = e.target.dataset.x; if (!x) return; st.sel = x == '*' ? [] : st.sel.filter(t => t.c != x); dibujar(); };
+    fueraInit();
     qCv.addEventListener('pointermove', tip); qCv.addEventListener('pointerdown', tip); qCv.addEventListener('pointerleave', () => { qTt.hidden = true; });
     dibujar();
   };
@@ -1529,7 +1594,7 @@ var REND = (() => {
   }
   function vCargar(c) {
     c.innerHTML = `<div class="panel"><h2>Traer los datos de la página anterior</h2><p class="aviso" style="margin-top:0">Una sola vez: en Claude abrí <b>Rendimiento operativo</b>, entrá a <b>Jornadas</b> y tocá <b>Exportar para la app</b>. Subí acá el archivo <code>rendimiento_para_app.json</code>.</p>
-      <label class="btn sec chico" style="margin:0;color:var(--verde)">Elegir archivo<input type="file" id="rJson" accept=".json,application/json" hidden></label><p class="aviso" id="rJm"></p></div>
+      <label class="btn sec chico" style="margin:0;color:var(--verde)">Elegir archivo<input type="file" id="rJson" hidden></label><p class="aviso" id="rJm"></p></div>
       ${['prod', 'leche', 'fs'].map(tarjeta).join('')}`;
     rJson.onchange = async () => { const f = rJson.files[0]; if (!f) return; rJm.textContent = 'Cargando…';
       try { let L; try { L = JSON.parse(await f.text()); } catch (e) { throw new Error('Ese archivo no es el que baja la página anterior.'); }
