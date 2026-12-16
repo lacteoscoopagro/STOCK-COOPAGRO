@@ -284,10 +284,13 @@ async function cargar() {
   // Depósito solo ve Racks y Fotos
   const dep = S.usuario.rol === 'deposito';
   ['resumen', 'lotes', 'anteriores', 'historial'].forEach(t => document.querySelector(`[data-tab=${t}]`).classList.toggle('oculto', dep));
+  // Cliente: solo el stock de sus productos (Resumen, Racks, Lotes y Stocks anteriores)
+  const cli = S.usuario.rol === 'cliente';
+  if (cli) document.querySelector('[data-tab=historial]').classList.add('oculto');
   document.getElementById('kpis').classList.toggle('oculto', dep);
   if (!S.inicio) { S.inicio = true; if (dep) S.tab = 'fotos'; }
-  secs.classList.toggle('oculto', dep);
-  if (dep) S.sec = 'stock';
+  secs.classList.toggle('oculto', dep || cli);
+  if (dep || cli) S.sec = 'stock';
   const permitidas = [...document.querySelectorAll('#tabs button')].filter(b => !b.classList.contains('oculto')).map(b => b.dataset.tab);
   if (!permitidas.includes(S.tab)) S.tab = permitidas[0];
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('activo', b.dataset.tab === S.tab));
@@ -295,7 +298,7 @@ async function cargar() {
 }
 const esEditor = () => S.usuario && S.usuario.rol === 'rp';
 const veFotos = () => S.usuario && (S.usuario.rol === 'rp' || S.usuario.rol === 'deposito');
-const NOMBRE_ROL = { rp: 'RP', deposito: 'Depósito', lector: 'Solo lectura' };
+const NOMBRE_ROL = { rp: 'RP', deposito: 'Depósito', lector: 'Solo lectura', cliente: 'Cliente' };
 
 /* ---------- Utilidades ---------- */
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -663,25 +666,30 @@ async function vUsuarios(v) {
     v.innerHTML = `<div class="panel"><div class="herr"><h2 style="margin:0;flex:1">Usuarios</h2>
       <button class="btn chico" onclick="editarUsuario()">+ Agregar usuario</button></div>
       <table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th></th></tr></thead><tbody>
-      ${d.usuarios.map(u => `<tr><td><b>${esc(u.usuario)}</b></td><td>${esc(u.nombre)}</td><td>${NOMBRE_ROL[u.rol]}</td>
+      ${d.usuarios.map(u => `<tr><td><b>${esc(u.usuario)}</b></td><td>${esc(u.nombre)}</td><td>${NOMBRE_ROL[u.rol]}${u.rol === 'cliente' ? ` <span class="aviso">(${(u.productos || []).map(c => (PRODUCTOS[c] || {}).nombre || c).join(', ')})</span>` : ''}</td>
       <td style="text-align:right"><button class="btn sec chico" onclick="editarUsuario('${esc(u.usuario)}')">Editar</button></td></tr>`).join('')}
       </tbody></table>
-      <p class="aviso"><b>RP</b>: ve y edita todo · <b>Depósito</b>: ve el stock y sube fotos · <b>Solo lectura</b>: ve el stock (administrativos).</p></div>`;
+      <p class="aviso"><b>RP</b>: ve y edita todo · <b>Depósito</b>: ve el stock y sube fotos · <b>Solo lectura</b>: ve el stock (administrativos) · <b>Cliente</b>: ve solo el stock de los productos elegidos.</p></div>`;
   } catch (x) { v.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; }
 }
 function editarUsuario(usuario) {
-  const u = usuario ? S.usuarios.find(x => x.usuario === usuario) : { usuario: '', nombre: '', rol: 'lector' };
+  const u = usuario ? S.usuarios.find(x => x.usuario === usuario) : { usuario: '', nombre: '', rol: 'lector', productos: [] };
+  const pr = u.productos && u.productos.length ? u.productos : ['840', '990'];
   const yo = usuario === S.usuario.usuario;
   MC.innerHTML = `<h3>${usuario ? 'Editar usuario' : 'Nuevo usuario'}</h3>
     <label>Usuario (para entrar)</label><input id="uU" value="${esc(u.usuario)}" ${usuario ? 'disabled' : ''} autocapitalize="none" placeholder="jperez">
     <label>Nombre</label><input id="uN" value="${esc(u.nombre)}" placeholder="Juan Pérez">
-    <label>Rol</label><select id="uR" ${yo ? 'disabled' : ''}>${['rp', 'deposito', 'lector'].map(r => `<option value="${r}" ${r === u.rol ? 'selected' : ''}>${NOMBRE_ROL[r]}</option>`).join('')}</select>
-    <label>PIN ${usuario ? '(dejalo vacío para no cambiarlo)' : ''}</label><input id="uP" inputmode="numeric" placeholder="4 a 8 números">
+    <label>Rol</label><select id="uR" ${yo ? 'disabled' : ''}>${['rp', 'deposito', 'lector', 'cliente'].map(r => `<option value="${r}" ${r === u.rol ? 'selected' : ''}>${NOMBRE_ROL[r]}</option>`).join('')}</select>
+    <div id="uProds" class="${u.rol === 'cliente' ? '' : 'oculto'}"><label>Productos que ve</label>
+      ${Object.entries(PRODUCTOS).map(([c, o]) => `<label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" value="${c}" ${pr.includes(c) ? 'checked' : ''} style="width:auto"> ${esc(o.nombre)} (${c})</label>`).join('')}</div>
+    <label>PIN ${usuario ? '(dejalo vacío para no cambiarlo)' : ''}</label><input id="uP" inputmode="numeric" placeholder="3 a 8 números">
     <div class="error" id="uErr"></div>
     <div class="acciones">${usuario && !yo ? '<button class="btn peligro" id="uBorrar">Borrar</button>' : ''}
       <button class="btn sec" onclick="cerrar()">Cancelar</button><button class="btn" id="uGuardar">Guardar</button></div>`;
   M.classList.remove('oculto');
-  uGuardar.onclick = () => ejecutarU(() => api('guardarUsuario', { u: { usuario: uU.value, nombre: uN.value, rol: uR.value, pin: uP.value } }));
+  uR.onchange = () => uProds.classList.toggle('oculto', uR.value !== 'cliente');
+  uGuardar.onclick = () => ejecutarU(() => api('guardarUsuario', { u: { usuario: uU.value, nombre: uN.value, rol: uR.value, pin: uP.value,
+    productos: [...document.querySelectorAll('#uProds input:checked')].map(i => i.value) } }));
   if (document.getElementById('uBorrar')) uBorrar.onclick = () => {
     if (confirm(`¿Borrar el usuario ${usuario}? Deja de poder entrar en el momento.`)) ejecutarU(() => api('borrarUsuario', { usuario }));
   };
