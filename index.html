@@ -193,6 +193,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <button data-tab="racks">Racks</button>
       <button data-tab="lotes">Lotes</button>
       <button data-tab="fotos" class="oculto">Fotos <span id="nPend" class="chip"></span></button>
+      <button data-tab="anteriores">Stocks anteriores</button>
       <button data-tab="historial">Historial</button>
       <button data-tab="usuarios" class="oculto">Usuarios</button>
     </nav>
@@ -282,7 +283,7 @@ async function cargar() {
   btnExcel.classList.toggle('oculto', !esEditor());   // solo RP descarga
   // Depósito solo ve Racks y Fotos
   const dep = S.usuario.rol === 'deposito';
-  ['resumen', 'lotes', 'historial'].forEach(t => document.querySelector(`[data-tab=${t}]`).classList.toggle('oculto', dep));
+  ['resumen', 'lotes', 'anteriores', 'historial'].forEach(t => document.querySelector(`[data-tab=${t}]`).classList.toggle('oculto', dep));
   document.getElementById('kpis').classList.toggle('oculto', dep);
   if (!S.inicio) { S.inicio = true; if (dep) S.tab = 'fotos'; }
   secs.classList.toggle('oculto', dep);
@@ -347,6 +348,7 @@ function pintar() {
   if (S.tab === 'resumen') v.innerHTML = vResumen(kg);
   if (S.tab === 'racks') v.innerHTML = vRacks();
   if (S.tab === 'lotes') { v.innerHTML = vLotes(); filtrarLotes(); }
+  if (S.tab === 'anteriores') vAnteriores(v);
   if (S.tab === 'historial') vHistorial(v);
   if (S.tab === 'fotos') vFotos(v);
   if (S.tab === 'usuarios') vUsuarios(v);
@@ -434,6 +436,89 @@ function filtrarLotes() {
       <td class="num">${fmt(o.kg)}</td><td class="num ocultar-movil">${fmt(o.un)}</td>
       <td style="font-size:12px">Rack ${esc([...new Set(o.ub)].join(', '))}</td></tr>`;
   }).join('') || '<tr><td colspan="7" class="aviso">Sin resultados</td></tr>';
+}
+
+/* ---------- Stocks anteriores ---------- */
+// Cada carga de fotos guarda el stock de ese día. Lo ven RP y Administración (solo lectura).
+async function vAnteriores(v) {
+  v.innerHTML = '<div class="cargando">Cargando stocks anteriores…</div>';
+  try {
+    const d = await api('cortes'); S.cortes = d.cortes;
+    if (!S.corteSel || !S.cortes.some(c => c.fecha === S.corteSel)) S.corteSel = S.cortes[0]?.fecha || null;
+    const lista = S.cortes.map((c, i) => {
+      const prev = S.cortes[i + 1], dif = prev ? c.kg - prev.kg : null;
+      return `<tr class="${c.fecha === S.corteSel ? 'sel' : ''}" style="cursor:pointer;${c.fecha === S.corteSel ? 'background:var(--crema,#f3efe3);font-weight:700' : ''}" onclick="verCorte('${c.fecha}')">
+        <td>${fDia(c.fecha)}</td><td class="num">${fmt(c.kg)}</td>
+        <td class="num ocultar-movil">${dif == null ? '—' : (dif >= 0 ? '+' : '−') + fmt(Math.abs(dif))}</td>
+        <td class="num ocultar-movil">${fmt(c.un)}</td><td class="num">${fmt(c.pos)}</td><td class="num ocultar-movil">${fmt(c.racks)}</td></tr>`;
+    }).join('');
+    v.innerHTML = `<div class="panel"><h2>Stocks anteriores</h2>
+      <p class="aviso">Cada vez que se cargan las fotos de los racks se guarda el stock de ese día. Tocá una fecha para verlo.</p>
+      <table><thead><tr><th>Stock al</th><th class="num">Kg</th><th class="num ocultar-movil">Dif. con el anterior</th>
+      <th class="num ocultar-movil">Unidades</th><th class="num">Posiciones</th><th class="num ocultar-movil">Racks</th></tr></thead>
+      <tbody>${lista || '<tr><td colspan="6" class="aviso">Todavía no hay stocks guardados.</td></tr>'}</tbody></table>
+      ${esEditor() ? `<div class="herr" style="margin-top:12px"><label class="btn sec chico" style="margin:0;color:var(--verde)">Cargar stocks anteriores (archivo)<input type="file" id="cArch" hidden></label><span class="aviso" id="cMsg"></span></div>` : ''}
+      </div><div id="corteDet"></div>`;
+    document.getElementById('cArch')?.addEventListener('change', importarCortes);
+    if (S.corteSel) verCorte(S.corteSel);
+  } catch (x) { v.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; }
+}
+async function verCorte(fecha) {
+  const det = document.getElementById('corteDet'); if (!det) return;
+  if (S.corteSel !== fecha) { S.corteSel = fecha; return vAnteriores(document.getElementById('vista')); }
+  det.innerHTML = '<div class="cargando">Abriendo el stock…</div>';
+  try {
+    const d = await api('corte', { fecha }); const pos = d.posiciones;
+    const total = pos.reduce((a, p) => a + (p.kg || 0), 0);
+    const porProd = {}, porRack = {}, porLote = {};
+    pos.forEach(p => {
+      if (!p.kg) return;
+      const i = infoLote(p.lote);
+      const o = porProd[i.prod] ||= { kg: 0, un: 0, pal: 0, clase: i.clase, viejo: null };
+      o.kg += p.kg; o.un += p.unidades || 0; if (p.kg >= 300) o.pal++;
+      if (i.fecha && (!o.viejo || i.fecha < o.viejo)) o.viejo = i.fecha;
+      const r = porRack[p.rack] ||= { kg: 0, lotes: new Set() }; r.kg += p.kg; if (p.lote) r.lotes.add(p.lote.slice(0, 3) + ' ' + i.prod);
+      if (p.lote) { const l = porLote[p.lote] ||= { kg: 0, un: 0, ub: new Set(), info: i }; l.kg += p.kg; l.un += p.unidades || 0; l.ub.add(p.rack); }
+    });
+    S.corteLotes = porLote;
+    det.innerHTML = `<div class="panel"><h2>Stock al ${fDia(fecha)} · ${fmt(total)} kg</h2>
+      <table><thead><tr><th>Producto</th><th class="num">Kg</th><th class="num ocultar-movil">Unidades</th>
+      <th class="num ocultar-movil">Pallets</th><th class="ocultar-movil">Lote más viejo</th><th></th></tr></thead><tbody>
+      ${Object.entries(porProd).sort((a, b) => b[1].kg - a[1].kg).map(([n, o]) => `<tr><td><span class="chip ${o.clase}">${esc(n)}</span></td>
+        <td class="num">${fmt(o.kg)}</td><td class="num ocultar-movil">${fmt(o.un)}</td><td class="num ocultar-movil">${o.pal}</td>
+        <td class="ocultar-movil">${fFecha(o.viejo)}</td><td style="width:22%"><div class="barra"><i style="width:${(o.kg / total * 100).toFixed(1)}%"></i></div></td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="panel"><h2>Por rack</h2><table><thead><tr><th>Rack</th><th class="num">Kg</th><th>Lotes</th></tr></thead><tbody>
+      ${Object.keys(porRack).sort(ordenRack).map(r => `<tr><td>Rack ${esc(r)}</td><td class="num">${fmt(porRack[r].kg)}</td>
+        <td style="font-size:12px">${esc([...porRack[r].lotes].join(' · '))}</td></tr>`).join('')}</tbody></table></div>
+      <div class="panel"><h2>Lotes</h2><div class="herr"><input id="cBuscar" placeholder="Buscar lote, producto o rack…" oninput="filtrarCorte()"></div>
+      <table><thead><tr><th>Lote</th><th>Producto</th><th class="ocultar-movil">Elaboración</th><th class="num">Kg</th>
+      <th class="num ocultar-movil">Unidades</th><th>Racks</th></tr></thead><tbody id="cLotes"></tbody></table></div>`;
+    filtrarCorte();
+  } catch (x) { det.innerHTML = `<div class="panel error">${esc(x.message)}</div>`; }
+}
+function filtrarCorte() {
+  const q = (document.getElementById('cBuscar')?.value || '').toLowerCase();
+  const filas = Object.entries(S.corteLotes || {}).filter(([l, o]) => (l + o.info.prod + ' ' + [...o.ub].join(' ')).toLowerCase().includes(q))
+    .sort((a, b) => (a[1].info.fecha || 0) - (b[1].info.fecha || 0));
+  document.getElementById('cLotes').innerHTML = filas.map(([l, o]) => `<tr><td><b>${esc(l)}</b></td>
+    <td><span class="chip ${o.info.clase}">${esc(o.info.prod)}</span></td><td class="ocultar-movil">${fFecha(o.info.fecha)}</td>
+    <td class="num">${fmt(o.kg)}</td><td class="num ocultar-movil">${fmt(o.un)}</td><td style="font-size:12px">${esc([...o.ub].sort(ordenRack).join(', '))}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="aviso">Sin resultados</td></tr>';
+}
+async function importarCortes(ev) {
+  const f = ev.target.files[0]; if (!f) return;
+  const m = document.getElementById('cMsg');
+  try {
+    let D; try { D = JSON.parse(await f.text()); } catch (e) { throw new Error('Ese archivo no es de stocks anteriores.'); }
+    const n = (D.cortes || []).length;
+    if (!confirm(`Vas a cargar ${n} stock${n > 1 ? 's' : ''} anterior${n > 1 ? 'es' : ''}: ${(D.cortes || []).map(c => fDia(c.fecha)).join(', ')}. Si alguna fecha ya estaba, se reemplaza. ¿Seguimos?`)) return;
+    m.textContent = 'Cargando…';
+    const d = await api('importarCortes', { datos: D });
+    S.corteSel = null; await vAnteriores(document.getElementById('vista'));
+    const m2 = document.getElementById('cMsg'); if (m2) m2.textContent = `Listo: ${d.cortes} stocks cargados.`;
+  } catch (x) { m.textContent = x.message; }
+  ev.target.value = '';
 }
 
 async function vHistorial(v) {
@@ -542,9 +627,9 @@ async function importarLectura(ev) {
   try {
     let L; try { L = JSON.parse(await f.text()); } catch (e) { throw new Error('Ese archivo no es el que baja el lector de Claude.'); }
     const nr = (L.racks || []).length, np = (L.racks || []).reduce((a, r) => a + (r.items || []).length, 0);
-    if (!confirm(`Vas a reemplazar el stock de ${nr} rack${nr > 1 ? 's' : ''} (${(L.racks || []).map(r => r.rack).join(', ')}) con ${np} posiciones, stock al ${(L.fecha || '').split('-').reverse().join('/')}. ¿Seguimos?`)) { fPaso.textContent = ''; return; }
+    if (!confirm(`Vas a cargar el stock completo al ${(L.fecha || '').split('-').reverse().join('/')}: ${nr} rack${nr > 1 ? 's' : ''} (${(L.racks || []).map(r => r.rack).join(', ')}) con ${np} posiciones.\n\nLos racks que no estén en esta lista quedan VACÍOS. ¿Seguimos?`)) { fPaso.textContent = ''; return; }
     const d = await api('importarStock', { lectura: L });
-    const msg = `Listo: ${d.racks} racks actualizados con ${d.posiciones} posiciones. ${d.fotos} fotos marcadas como cargadas.`;
+    const msg = `Listo: ${d.racks} racks actualizados con ${d.posiciones} posiciones. ${d.fotos} fotos marcadas como cargadas.` + (d.vaciados && d.vaciados.length ? ` Quedaron vacíos (sin foto): ${d.vaciados.join(', ')}.` : '');
     await cargar(); setTimeout(() => { const p = document.getElementById('fPaso'); if (p) p.textContent = msg; }, 50);
   } catch (x) { fPaso.textContent = x.message; }
   ev.target.value = '';
